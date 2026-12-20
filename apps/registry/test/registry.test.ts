@@ -57,6 +57,29 @@ describe('Avow registry', () => {
     expect(r.json()).toMatchObject({ level: 'L0' });
   });
 
+  it('only the key that registered an L0 card can update it; the domain owner can always take it over', async () => {
+    const owner = await generateKeyPair();
+    const attacker = await generateKeyPair();
+    const { app, card: domainCard } = await setup();
+    const id = 'avow:voiceops.example:agent:mira';
+    const cardBy = (k: typeof owner, name: string) => createCard({ sub: id, kind: 'agent', name, operator: { id: 'avow:voiceops.example:org:voiceops', name }, ai: true, purposes: ['appointment'], max_scopes: ['message.send'] }, { ...k, iss: 'avow:voiceops.example:org:voiceops' });
+    const reg = async (k: typeof owner, name: string, jwk = k.publicJwk) => post(app, '/api/v1/cards', { jws: await cardBy(k, name), jwks: { keys: [jwk] } });
+
+    expect((await reg(owner, 'Original')).statusCode).toBe(201);
+    expect((await reg(owner, 'Original v2')).statusCode).toBe(200);
+    // A different key is refused, even when it is labelled with the owner's kid.
+    const hijack = await reg(attacker, 'Hijacker');
+    expect(hijack.statusCode).toBe(409);
+    expect(hijack.json().error).toBe('key_mismatch');
+    const relabelled = { ...attacker, kid: owner.kid, publicJwk: { ...attacker.publicJwk, kid: owner.kid }, privateJwk: { ...attacker.privateJwk, kid: owner.kid } };
+    expect((await reg(relabelled, 'Hijacker', relabelled.publicJwk)).statusCode).toBe(409);
+    expect((await app.inject({ url: `/api/v1/cards/${encodeURIComponent(id)}` })).json().agent.name).toBe('Original v2');
+    // The real domain owner (key on the domain) takes it over at L1.
+    const take = await post(app, '/api/v1/cards', { jws: domainCard });
+    expect(take.statusCode).toBe(200);
+    expect(take.json().level).toBe('L1');
+  });
+
   it('an intent gets a 6-digit code; the verify page shows who, why and for whom, never the full number', async () => {
     const { app, card, intent } = await setup();
     await post(app, '/api/v1/cards', { jws: card });

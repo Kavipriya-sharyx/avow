@@ -12,6 +12,8 @@ export interface CardRecord {
   revoked: boolean;
   updatedAt: number;     // unix seconds
   createdAt?: number;    // unix seconds, first registration
+  /** L0 only: RFC 7638 thumbprint of the operator key that registered the card. Only that key may update it. */
+  ownerKey?: string | null;
 }
 
 export interface IntentRecord {

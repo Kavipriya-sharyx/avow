@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS avow_cards (
 CREATE INDEX IF NOT EXISTS avow_cards_domain ON avow_cards (domain);
 CREATE INDEX IF NOT EXISTS avow_cards_numbers ON avow_cards USING gin (numbers);
 ALTER TABLE avow_cards ADD COLUMN IF NOT EXISTS created_at bigint;
+ALTER TABLE avow_cards ADD COLUMN IF NOT EXISTS owner_key text;
 
 CREATE TABLE IF NOT EXISTS avow_intents (
   code        text NOT NULL,

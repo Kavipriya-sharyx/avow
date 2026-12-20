@@ -13,3 +13,4 @@ deploy/registry-key.json
 deploy/*.private.jwk.json
 *.private.jwk.json
 !conformance/keys/*
+avow-test-keys/

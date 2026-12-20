@@ -4,7 +4,7 @@ import type { AdminOverview, CardRecord, IntentRecord, Level, Store } from './st
 
 const SCHEMA = readFileSync(new URL('../src/schema.sql', import.meta.url), 'utf8');
 
-const card = (r: any): CardRecord => ({ id: r.id, domain: r.domain, jws: r.jws, payload: r.payload, level: r.level, numbers: r.numbers, revoked: r.revoked, updatedAt: Number(r.updated_at), createdAt: Number(r.created_at ?? r.updated_at) });
+const card = (r: any): CardRecord => ({ id: r.id, domain: r.domain, jws: r.jws, payload: r.payload, level: r.level, numbers: r.numbers, revoked: r.revoked, updatedAt: Number(r.updated_at), createdAt: Number(r.created_at ?? r.updated_at), ownerKey: r.owner_key ?? null });
 const intent = (r: any): IntentRecord => ({ code: r.code, jti: r.jti, iss: r.iss, jws: r.jws, payload: r.payload, expiresAt: Number(r.expires_at), createdAt: Number(r.created_at) });
 
 /** Postgres store. Creates its tables on start. */
@@ -14,11 +14,11 @@ export async function pgStore(url: string): Promise<Store & { close(): Promise<v
   const q = (sql: string, args: unknown[] = []) => pool.query(sql, args);
   return {
     async putCard(c) {
-      await q(`INSERT INTO avow_cards (id, domain, jws, payload, level, numbers, revoked, updated_at, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      await q(`INSERT INTO avow_cards (id, domain, jws, payload, level, numbers, revoked, updated_at, created_at, owner_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
                ON CONFLICT (id) DO UPDATE SET created_at = COALESCE(avow_cards.created_at, EXCLUDED.created_at), domain = EXCLUDED.domain, jws = EXCLUDED.jws, payload = EXCLUDED.payload,
                  level = CASE WHEN avow_cards.level IN ('L2','L3') AND EXCLUDED.level = 'L1' THEN avow_cards.level ELSE EXCLUDED.level END,
-                 numbers = EXCLUDED.numbers, revoked = EXCLUDED.revoked, updated_at = EXCLUDED.updated_at`,
-        [c.id, c.domain, c.jws, c.payload, c.level, c.numbers, c.revoked, c.updatedAt, c.createdAt ?? c.updatedAt]);
+                 numbers = EXCLUDED.numbers, revoked = EXCLUDED.revoked, updated_at = EXCLUDED.updated_at, owner_key = EXCLUDED.owner_key`,
+        [c.id, c.domain, c.jws, c.payload, c.level, c.numbers, c.revoked, c.updatedAt, c.createdAt ?? c.updatedAt, c.ownerKey ?? null]);
     },
     async getCard(id) { const r = await q('SELECT * FROM avow_cards WHERE id = $1', [id]); return r.rows[0] ? card(r.rows[0]) : null; },
     async findCards({ domain, number, limit }) {

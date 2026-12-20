@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import {
-  SUPPORTED_VERSIONS, cardKeyResolver, chainResolvers, decode, hash, parseAvowId, staticResolver, tryVerify, verifyReceiptChain,
+  SUPPORTED_VERSIONS, cardKeyResolver, chainResolvers, decode, findKey, hash, parseAvowId, staticResolver, thumbprint, tryVerify, verifyReceiptChain,
   type CardPayload, type IntentPayload, type KeyResolver, type ReceiptPayload,
 } from '@avowprotocol/sdk';
 import { newCode, spacedCode } from './codes.js';
@@ -130,6 +130,7 @@ export function buildRegistry(o: RegistryOptions): FastifyInstance {
     // L1: the signing key is published on the operator's own domain.
     const domainCheck = await tryVerify(jws, { resolveKey: o.resolveKey, expectTyp: 'avow-card+jwt', now: now(), isRevoked });
     let level: Level = 'L1';
+    let ownerKey: string | null = null;
     if (!domainCheck.ok) {
       // L0: self-asserted, signed with keys the submitter supplies. Shown to people as "not verified".
       const supplied = (req.body as { jwks?: { keys?: unknown[] } }).jwks;
@@ -139,13 +140,25 @@ export function buildRegistry(o: RegistryOptions): FastifyInstance {
       const selfCheck = await tryVerify(jws, { resolveKey: staticResolver({ [payload.iss]: supplied as never }), expectTyp: 'avow-card+jwt', now: now() });
       if (!selfCheck.ok) return reply.code(401).send({ error: selfCheck.code, detail: selfCheck.reason });
       level = 'L0';
+      // Pin the real key (its thumbprint, not its self-chosen "kid" label): only that key may update this L0 card.
+      const used = await findKey(supplied as never, decode(jws).header.kid as string);
+      ownerKey = used ? await thumbprint(used) : null;
+      if (!ownerKey) return reply.code(401).send({ error: 'unknown_key', detail: 'the signing key is not in the supplied jwks' });
     }
     const existing = await o.store.getCard(payload.sub);
+    if (existing && existing.level === 'L0' && level === 'L0') {
+      // Older records have no pin: SDK keys use the thumbprint as kid, so the original card's kid is the pin.
+      const pinned = existing.ownerKey ?? (decode(existing.jws).header.kid as string | undefined);
+      if (pinned !== ownerKey) {
+        return reply.code(409).send({ error: 'key_mismatch', detail: `this self-asserted agent was registered with another key. Sign the update with the original operator key, or publish your key at https://${operator.domain}/.well-known/avow/jwks.json to prove you own the domain (level L1).` });
+      }
+    }
     if (existing && existing.domain !== operator.domain) return reply.code(409).send({ error: 'id_taken', detail: 'this agent ID is registered by another operator' });
     if (existing && existing.level !== 'L0' && level === 'L0') return reply.code(409).send({ error: 'downgrade', detail: 'this agent is domain-verified; update it with a key from the domain' });
     const rec: CardRecord = {
       id: payload.sub, domain: operator.domain, jws, payload: payload as never, numbers: cardNumbers(payload), revoked: false, updatedAt: now(),
       level: existing && (existing.level === 'L2' || existing.level === 'L3') && level === 'L1' ? existing.level : level,
+      ownerKey,
     };
     rec.createdAt = existing?.createdAt ?? now();
     await o.store.putCard(rec);
