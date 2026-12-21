@@ -1,5 +1,6 @@
 ---
 title: Identity, Intent, Permission, Security, Accountability: the five questions every AI agent should answer
+seo_title: Five questions every AI agent should answer
 description: Every AI agent should answer five questions: who is acting, why, with what permission, untampered, and with what record. Avow signs an object for each.
 date: 2026-12-03
 tags: concepts, agent identity, authorization, accountability

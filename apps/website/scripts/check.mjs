@@ -63,7 +63,8 @@ for (const f of files) {
     if (!existsSync(join(dist, imgPath))) errors.push(`${rel}: og:image ${imgPath} not found`);
   }
   const robots = html.match(/<meta name="robots" content="([^"]+)"/)?.[1] || "";
-  if (noindex !== robots.includes("noindex")) errors.push(`${rel}: robots meta "${robots}" does not match robots.txt (noindex=${noindex})`);
+  // The 404 page is always noindex; every other page follows the site-wide switch.
+  if (rel !== "/404.html" && noindex !== robots.includes("noindex")) errors.push(`${rel}: robots meta "${robots}" does not match robots.txt (noindex=${noindex})`);
   for (const m of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
     try {
       const data = JSON.parse(m[1]);

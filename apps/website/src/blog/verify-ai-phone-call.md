@@ -1,5 +1,6 @@
 ---
 title: How to tell if an AI phone call is genuine (the 6-digit verify code)
+seo_title: "Is an AI phone call genuine? Check the 6-digit code"
 description: An AI agent using Avow says it is an AI, names who it works for and gives a 6-digit code you can check at avowprotocol.dev/v. Here is how to use it.
 date: 2026-12-02
 tags: verify codes, phone calls, safety, privacy

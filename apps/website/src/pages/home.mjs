@@ -177,7 +177,7 @@ ${dirCards}
 
   return page({
     path: "/",
-    title: "Avow · Verifiable identity, intent and receipts for AI agents",
+    title: "Avow: verifiable identity and receipts for AI agents",
     description:
       "Avow is an open, Apache-2.0 trust protocol for AI agents: verifiable identity, intent, permission and receipts on phone calls, WhatsApp, SMS, chat and APIs.",
     body,

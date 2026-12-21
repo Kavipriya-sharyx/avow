@@ -1,5 +1,6 @@
 ---
 title: "Stopping repeat calls and tool poisoning: what's new in Avow 0.2"
+seo_title: "Avow 0.2: stopping tool poisoning and repeat calls"
 description: Avow Core 0.2 adds signed MCP tool descriptions against tool poisoning, a per-person contact limit, a political purpose code and a stricter delegation rule.
 date: 2026-12-05
 tags: release notes, mcp security, tool poisoning, spec

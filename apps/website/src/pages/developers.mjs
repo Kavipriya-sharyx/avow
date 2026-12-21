@@ -22,7 +22,7 @@ export default function developers() {
     <p class="eyebrow">Developers</p>
     <h1>Sign, send, verify, record</h1>
     <p class="lead">The TypeScript SDK <code>@avowprotocol/sdk</code> and the <code>avow</code> CLI cover the whole of Avow Core: the five objects, delegated grants, replay protection, duplicate detection and receipt chains. Node 20+, ESM, Ed25519 via WebCrypto.</p>
-    <p class="notice"><strong>Pre-release.</strong> The SDK tracks the ${config.specVersion} draft: it writes <code>avow/0.2</code> objects and accepts <code>avow/0.1</code> and <code>avow/0.2</code>. Function names below are the planned API; argument and return shapes may still change, and the package may not be published to npm yet. Check the README in the <a href="${config.repo}" rel="noopener">repository</a> for the current state.</p>
+    <p class="notice"><strong>Pre-release.</strong> The SDK tracks the ${config.specVersion} draft: it writes <code>avow/0.2</code> objects and accepts <code>avow/0.1</code> and <code>avow/0.2</code>. The packages are on npm (<code>@avowprotocol/sdk</code>, <code>@avowprotocol/cli</code>, <code>@avowprotocol/mcp</code>, version 0.2.0), but argument and return shapes may still change before 1.0. Check the README in the <a href="${config.repo}" rel="noopener">repository</a> for the current state.</p>
   </div>
 </header>
 
@@ -293,6 +293,10 @@ const chainResult = await verifyGrantChain(chain, { resolveKey, card });
       },
       "MCP response"
     )}
+    <h3 id="mcp-server">Avow MCP server for AI assistants</h3>
+    <p><code>@avowprotocol/mcp</code> is a read-only MCP server: an assistant such as Claude, Cursor or VS Code can check a 6-digit verify code, find registered agents, verify any Avow object and check MCP tool descriptions. It holds no keys and cannot sign or send anything.</p>
+    ${codeBlock(`claude mcp add avow -- npx -y @avowprotocol/mcp`, "sh", "Terminal")}
+    <p>Other clients: add a server with command <code>npx</code> and arguments <code>-y @avowprotocol/mcp</code>. Source and tool list: <a href="${config.repo}/tree/main/packages/mcp">packages/mcp</a>.</p>
     <h3>Signed tool descriptions</h3>
     <p>A changed tool description can carry hidden instructions. The operator lists the tools it vouches for in its Agent Card, with a hash of each tool's name, description and input schema (RFC 8785 canonical JSON). The server points to that card in its <code>tools/list</code> result, and the client checks each tool before its model sees it.</p>
     ${jsonBlock(
@@ -364,12 +368,27 @@ npx avow --help                       # options for each command`,
           "Reference TypeScript SDK and CLI for the Avow trust protocol: create and verify Agent Cards, Intents, Grants, Envelopes and Receipts.",
         codeRepository: config.repo,
         url: `${config.siteUrl}/developers/`,
+        sameAs: "https://www.npmjs.com/package/@avowprotocol/sdk",
         programmingLanguage: "TypeScript",
         runtimePlatform: "Node.js 20+, Deno, Bun, Cloudflare Workers, browsers",
         license: "https://www.apache.org/licenses/LICENSE-2.0",
         version: "0.2.0",
         author: { "@type": "Organization", name: "The Avow contributors", url: config.github },
         creator: { "@type": "Organization", name: "SharyX", url: "https://sharyx.com" },
+      },
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        name: "Avow MCP server (@avowprotocol/mcp)",
+        description:
+          "Read-only MCP server that lets AI assistants check Avow verify codes, registered agents, signed objects and MCP tool descriptions.",
+        applicationCategory: "DeveloperApplication",
+        operatingSystem: "Node.js 20+",
+        installUrl: "https://www.npmjs.com/package/@avowprotocol/mcp",
+        softwareVersion: "0.2.0",
+        license: "https://www.apache.org/licenses/LICENSE-2.0",
+        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+        publisher: { "@id": `${config.siteUrl}/#org` },
       },
     ],
   });

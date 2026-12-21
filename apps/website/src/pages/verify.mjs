@@ -44,6 +44,8 @@ export default function verifyPage(path) {
     path,
     current: "/verify/",
     title: "Verify an AI call or message with a 6-digit code",
+    // /v/ is the short link for the same page: point search engines at /verify/.
+    canonicalPath: "/verify/",
     crumb: "Verify",
     description:
       "Enter the 6-digit Avow verify code from a call or message, or paste an Avow token, to see who is contacting you, for whom, why and what it may do.",

@@ -46,9 +46,9 @@ export default function privacy() {
 `;
   return page({
     path: "/privacy/",
-    title: "Privacy",
+    title: "Privacy policy",
     description:
-      "avowprotocol.dev sets no cookies and uses no third-party trackers. It counts page views anonymously (path, referrer, language), stores no IPs and respects Do Not Track.",
+      "avowprotocol.dev sets no cookies and no third-party trackers. It counts page views anonymously, stores no IP addresses and respects Do Not Track.",
     body,
     breadcrumbs: crumbs,
   });

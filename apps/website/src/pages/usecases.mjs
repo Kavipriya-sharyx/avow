@@ -140,7 +140,8 @@ ${articles}
 
   return page({
     path: "/use-cases/",
-    title: "Use cases: AI agent trust in banking, health, government and more",
+    title: "Use cases: AI agent trust by industry",
+    pageType: "CollectionPage",
     crumb: "Use cases",
     description: `${usecases.length} sourced use cases for Avow in banking, healthcare, government, elections, commerce, telecom and travel, with the Avow flow and regulation notes.`,
     body,

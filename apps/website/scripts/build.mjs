@@ -83,6 +83,7 @@ export async function build({ quiet = false } = {}) {
     page({
       path: "/404.html",
       current: "",
+      robots: "noindex, follow",
       title: "Page not found",
       description: "This page does not exist on avowprotocol.dev. Check a call at the verify page or go back to the Avow home page.",
       body: `<div class="wrap notfound"><p class="eyebrow">404</p><h1>Nothing signed here.</h1><p class="lead" style="margin-inline:auto">This page doesn't exist. If you were checking a call, go to the <a href="/v/">verify page</a>.</p><div class="btn-row" style="justify-content:center"><a class="btn btn-primary" href="/">Home</a><a class="btn" href="/spec/">Spec</a></div></div>`,
@@ -160,6 +161,12 @@ The five objects: ${pillars.map((p) => `${p.object} (${p.key.toLowerCase()}: ${p
 - [FAQ](${u("/faq/")}): short answers, including how Avow differs from MCP, A2A, AP2 and STIR/SHAKEN
 - [Verify a call or message](${u("/v/")}): enter a 6-digit Avow verify code to see who is contacting you, for whom and why
 - [Use cases](${u("/use-cases/")}): problems in banking, health, government, commerce and more
+
+## Packages (npm, Apache-2.0)
+
+- @avowprotocol/sdk: TypeScript SDK to sign and verify Avow objects. Install: npm install @avowprotocol/sdk
+- @avowprotocol/cli: command-line tool. Run: npx @avowprotocol/cli --help
+- @avowprotocol/mcp: read-only MCP server so AI assistants can check verify codes, agents, signed objects and MCP tools. Claude Code: claude mcp add avow -- npx -y @avowprotocol/mcp (official MCP Registry name: io.github.avowprotocol/avow)
 
 ## Blog
 

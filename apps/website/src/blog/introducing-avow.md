@@ -1,6 +1,6 @@
 ---
 title: "Introducing Avow: an open trust layer for AI agents"
-description: Avow is an open, Apache-2.0 protocol that lets AI agents prove who they are, why they are contacting you, what they may do, and what they did. Here is why we built it.
+description: Avow is an open, Apache-2.0 protocol that lets AI agents prove who they are, why they contact you, what they may do and what they did. Why we built it.
 date: 2026-12-01
 tags: announcement, agent identity, open standards
 ---

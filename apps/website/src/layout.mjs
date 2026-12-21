@@ -1,4 +1,7 @@
+import { existsSync } from "node:fs";
 import { escapeHtml, highlight } from "./markdown.mjs";
+
+const publicDir = new URL("../public/", import.meta.url);
 
 export const esc = escapeHtml;
 
@@ -125,7 +128,7 @@ export function orgLd() {
     url: `${config.siteUrl}/`,
     logo: `${config.siteUrl}/apple-touch-icon.png`,
     description: config.org.description,
-    sameAs: [config.github, config.repo],
+    sameAs: [config.github, config.repo, "https://www.npmjs.com/org/avowprotocol"],
     founder: { "@type": "Organization", name: "SharyX", url: "https://sharyx.com" },
   };
 }
@@ -160,16 +163,25 @@ export function breadcrumbNav(trail) {
  * opts: { path, title, description, body, current, scripts: [], head: "", bodyClass,
  *         ogType ("website" | "article"), image (site path of a 1200x630 PNG), imageAlt,
  *         jsonLd: [objects], breadcrumbs: [{ name, path }] (Home is added automatically),
- *         article: { published, modified, tags: [] } }
+ *         article: { published, modified, tags: [] },
+ *         seoTitle (shorter <title>/og:title when the heading is long), canonicalPath (default path),
+ *         robots (override, e.g. "noindex, follow"), pageType (schema.org WebPage subtype, default "WebPage") }
  */
 export function page(opts) {
+  let { image = "/og.png" } = opts;
   const {
     path, title, description, body, current = path, scripts = [], head = "", bodyClass = "",
-    ogType = "website", image = "/og.png", imageAlt = "Avow: identity, intent, permission, security and accountability for AI agents",
+    ogType = "website", imageAlt = "Avow: identity, intent, permission, security and accountability for AI agents",
     jsonLd = [], breadcrumbs = null, article = null, crumb = title,
+    seoTitle = null, canonicalPath = path, robots = null, pageType = "WebPage",
   } = opts;
-  const fullTitle = path === "/" ? title : `${title} · Avow`;
-  const canonical = config.siteUrl + path;
+  const shown = seoTitle || title;
+  const fullTitle = path === "/" ? shown : `${shown} · Avow`;
+  const canonical = config.siteUrl + canonicalPath;
+  // Each page can have its own share card at /og/pages/<slug>.png (scripts/og/render-pages.mjs).
+  const slug = canonicalPath.replace(/^\/|\/$/g, "").replace(/\//g, "-") || "home";
+  if (image === "/og.png" && path !== "/" && existsSync(new URL(`og/pages/${slug}.png`, publicDir))) image = `/og/pages/${slug}.png`;
+  const altText = image.startsWith("/og/pages/") ? `${shown} · Avow` : imageAlt;
   const imageUrl = /^https?:/.test(image) ? image : config.siteUrl + image;
   const scriptTags = ["/js/site.js", "/js/hit.js", ...scripts]
     .map((s) => `<script src="${s}" defer></script>`)
@@ -177,7 +189,22 @@ export function page(opts) {
   // Every page except home and 404 gets a BreadcrumbList; by default Home > this page.
   const crumbs = breadcrumbs || [{ name: crumb, path }];
   const trail = path !== "/" && path !== "/404.html" ? [{ name: "Home", path: "/" }, ...crumbs] : null;
-  const ld = [...jsonLd, ...(trail ? [breadcrumbLd(trail)] : [])].map(ldScript).join("\n");
+  // A WebPage node on every real page (AEO/GEO): names the page, links it to the site and
+  // organisation, and marks the heading and lead paragraph as "speakable" for voice assistants.
+  const webPage = path === "/404.html" ? null : {
+    "@context": "https://schema.org",
+    "@type": pageType,
+    "@id": canonical,
+    url: canonical,
+    name: fullTitle,
+    description,
+    inLanguage: "en-GB",
+    isPartOf: { "@id": `${config.siteUrl}/#website` },
+    publisher: { "@id": `${config.siteUrl}/#org` },
+    primaryImageOfPage: { "@type": "ImageObject", url: imageUrl, width: 1200, height: 630 },
+    speakable: { "@type": "SpeakableSpecification", cssSelector: ["h1", ".lead"] },
+  };
+  const ld = [...(webPage ? [webPage] : []), ...jsonLd, ...(trail ? [breadcrumbLd(trail)] : [])].map(ldScript).join("\n");
   const articleMeta = article
     ? [
         `<meta property="article:published_time" content="${esc(article.published)}">`,
@@ -192,7 +219,7 @@ export function page(opts) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(fullTitle)}</title>
 <meta name="description" content="${esc(description)}">
-${config.noindex ? '<meta name="robots" content="noindex, nofollow">' : '<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">'}
+${config.noindex ? '<meta name="robots" content="noindex, nofollow">' : `<meta name="robots" content="${esc(robots || "index, follow, max-image-preview:large, max-snippet:-1")}">`}
 <link rel="canonical" href="${canonical}">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f7f6f2" media="(prefers-color-scheme: light)">
@@ -210,13 +237,13 @@ ${config.noindex ? '<meta name="robots" content="noindex, nofollow">' : '<meta n
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="${esc(imageAlt)}">
+<meta property="og:image:alt" content="${esc(altText)}">
 ${articleMeta}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${esc(fullTitle)}">
 <meta name="twitter:description" content="${esc(description)}">
 <meta name="twitter:image" content="${esc(imageUrl)}">
-<meta name="twitter:image:alt" content="${esc(imageAlt)}">
+<meta name="twitter:image:alt" content="${esc(altText)}">
 <link rel="stylesheet" href="/styles.css">
 <script>${themeBoot}</script>
 ${ld}

@@ -319,7 +319,7 @@ Avow-Grant: eyJhbGciOiJFZERTQSIsInR5cCI6ImF2b3ctZ3JhbnQrand0In0…`,
 
   return page({
     path: "/how-it-works/",
-    title: "How it works: Agent Card, Intent, Grant, Envelope, Receipt",
+    title: "How Avow works: cards, intents, grants, receipts",
     crumb: "How it works",
     description:
       "The five Avow objects in plain language with JSON examples, and how they travel over HTTP, voice calls, WhatsApp and SMS, A2A and MCP.",

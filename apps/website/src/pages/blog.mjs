@@ -7,7 +7,7 @@ const WORDS_PER_MINUTE = 220;
 /**
  * Parse a post file: front matter between "---" lines (key: value, split on the first ": "),
  * then Markdown. Required keys: title, description, date (YYYY-MM-DD), tags (comma list).
- * Optional: updated (YYYY-MM-DD), image (site path of a 1200x630 PNG).
+ * Optional: updated (YYYY-MM-DD), image (site path of a 1200x630 PNG), seo_title (shorter <title> when the title is long).
  */
 export function parsePost(slug, source) {
   const m = source.replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
@@ -34,6 +34,7 @@ export function parsePost(slug, source) {
     slug,
     path: `/blog/${slug}/`,
     title: meta.title,
+    seoTitle: meta.seo_title || null,
     description: meta.description,
     date: meta.date,
     updated: meta.updated || meta.date,
@@ -107,9 +108,10 @@ ${posts.map((p) => postCard(p)).join("\n")}
 `;
   return page({
     path: "/blog/",
-    title: "Blog: AI agent trust, verify codes and developer guides",
+    title: "Blog: AI agent trust and developer guides",
+    pageType: "CollectionPage",
     description:
-      "Articles from the Avow team: how to check if an AI call is genuine, the five questions every AI agent should answer, how Avow fits with MCP, A2A and AP2, and SDK guides.",
+      "How to check if an AI call is genuine, the five questions every AI agent should answer, how Avow fits with MCP, A2A and AP2, and SDK guides.",
     body,
     breadcrumbs: crumbs,
     jsonLd: [
@@ -183,6 +185,7 @@ ${related.map((p) => postCard(p, 3)).join("\n")}
     path: post.path,
     current: "/blog/",
     title: post.title,
+    seoTitle: post.seoTitle,
     description: post.description,
     body,
     ogType: "article",

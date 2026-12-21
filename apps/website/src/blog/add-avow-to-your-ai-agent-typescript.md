@@ -1,13 +1,13 @@
 ---
 title: Add Avow to your AI agent in 10 minutes (TypeScript)
-description: A step-by-step TypeScript guide to the Avow SDK: generate keys, sign an Agent Card and Grant, send a signed request, verify it on the receiving side and keep receipts.
+description: Step-by-step TypeScript guide to the Avow SDK: generate keys, sign an Agent Card and Grant, send a signed request, verify it and keep receipts.
 date: 2026-12-08
 tags: developers, typescript, sdk, tutorial
 ---
 
 This guide adds Avow to an AI agent with the TypeScript SDK `@avowprotocol/sdk`. In about ten minutes you will give your agent a signed identity, a permission, a signed request that a receiver can check in one call, and a tamper-evident log of what it did. Every snippet below comes from one script that we ran against the 0.2 SDK; the last section says how to run it locally.
 
-Avow Core 0.2 is a draft, and so is the SDK. Function names are stable enough to build with, but argument shapes may change before 1.0. If the package is not on npm yet when you read this, build it from the [repository](https://github.com/avowprotocol/avow).
+Avow Core 0.2 is a draft, and so is the SDK. Function names are stable enough to build with, but argument shapes may change before 1.0. Install it from npm (`npm install @avowprotocol/sdk`); the source is in the [repository](https://github.com/avowprotocol/avow).
 
 ## What you will build
 

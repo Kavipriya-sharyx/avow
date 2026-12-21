@@ -98,6 +98,7 @@ export default function about() {
   return page({
     path: "/about/",
     title: "About: why Avow exists and who controls it",
+    pageType: "AboutPage",
     crumb: "About",
     description:
       "Why Avow exists, how it relates to existing standards, whether it is free (yes, Apache-2.0), who controls it, and how it handles privacy.",
