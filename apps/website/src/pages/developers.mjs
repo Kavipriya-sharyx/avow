@@ -12,6 +12,8 @@ const toc = [
   ["delegation", "Delegated grants"],
   ["a2a-mcp", "A2A and MCP"],
   ["cli", "CLI"],
+  ["python", "Python SDK"],
+  ["guard", "Guard for browser and app agents"],
   ["conformance", "Conformance"],
 ];
 
@@ -21,8 +23,8 @@ export default function developers() {
   <div class="wrap">
     <p class="eyebrow">Developers</p>
     <h1>Sign, send, verify, record</h1>
-    <p class="lead">The TypeScript SDK <code>@avowprotocol/sdk</code> and the <code>avow</code> CLI cover the whole of Avow Core: the five objects, delegated grants, replay protection, duplicate detection and receipt chains. Node 20+, ESM, Ed25519 via WebCrypto.</p>
-    <p class="notice"><strong>Pre-release.</strong> The SDK tracks the ${config.specVersion} draft: it writes <code>avow/0.2</code> objects and accepts <code>avow/0.1</code> and <code>avow/0.2</code>. The packages are on npm (<code>@avowprotocol/sdk</code>, <code>@avowprotocol/cli</code>, <code>@avowprotocol/mcp</code>, version 0.2.0), but argument and return shapes may still change before 1.0. Check the README in the <a href="${config.repo}" rel="noopener">repository</a> for the current state.</p>
+    <p class="lead">The TypeScript SDK <code>@avowprotocol/sdk</code>, the <code>avow</code> CLI and the <a href="#python">Python SDK <code>avowprotocol</code></a> cover the whole of Avow Core: the five objects, delegated grants, replay protection, duplicate detection and receipt chains. The Python package also has a <a href="#guard">guard</a> for agents that use browsers and apps.</p>
+    <p class="notice"><strong>Pre-release.</strong> The SDK tracks the ${config.specVersion} draft: it writes <code>avow/0.2</code> objects and accepts <code>avow/0.1</code> and <code>avow/0.2</code>. The packages are on npm (<code>@avowprotocol/sdk</code>, <code>@avowprotocol/cli</code>, <code>@avowprotocol/mcp</code>) and PyPI (<code>avowprotocol</code>), version 0.2.0, but argument and return shapes may still change before 1.0. Check the README in the <a href="${config.repo}" rel="noopener">repository</a> for the current state.</p>
   </div>
 </header>
 
@@ -334,6 +336,72 @@ npx avow --help                       # options for each command`,
       "Terminal"
     )}
 
+    <h2 id="python">Python SDK</h2>
+    <p><code>avowprotocol</code> is the Python SDK: the same objects and checks as the TypeScript SDK, with snake_case names (<code>create_card</code>, <code>verify</code>, <code>verify_grant_chain</code>, <code>check_action</code>, <code>verify_receipt_chain</code>, <code>canonical_json</code>, <code>check_tool</code>). It passes every conformance vector, and objects signed in one language verify in the other. Python 3.9+, one dependency (<code>cryptography</code>).</p>
+    ${codeBlock(`pip install avowprotocol
+pip install "avowprotocol[playwright]"   # with the browser guard`, "sh", "Terminal")}
+    <p>Checking an incoming action, as in <a href="#receive">step 6</a>:</p>
+    ${codeBlock(`import avow
+
+resolve_key = avow.well_known_resolver()   # keys from https://<domain>/.well-known/avow/jwks.json
+seen = avow.memory_replay_store()          # use Redis or a database in production
+
+def handle(envelope, intent, grants, card, body):
+    result = avow.check_action(envelope, intent, grants, card, resolve_key, body=body, seen=seen)
+    if not result.ok:
+        return result.status, result.code   # for example 403 "scope_denied", 401 "replay"
+    if result.needs_confirmation:
+        ...                                 # ask the person first, then record it in the receipt
+    return 200, "ok"`, "python", "receiver.py")}
+    <p>A signer is a dict <code>{"private_jwk", "kid", "iss"}</code>. Errors are raised as <code>avow.AvowError</code> with the same stable <code>.code</code> strings as the TypeScript SDK. Source, quickstart and the full API: <a href="${config.repo}/tree/main/packages/python">packages/python</a> and <a href="https://pypi.org/project/avowprotocol/" rel="noopener">PyPI</a>.</p>
+
+    <h2 id="guard">Guard for agents that use browsers and apps</h2>
+    <p>Agents that click, type, submit forms and pay inside websites and apps act in systems that do not speak Avow. <code>avow.guard</code> sits between the agent and those systems. The owner writes the rules once, as a normal Avow Grant, and the guard checks every action against them before it happens:</p>
+    <ul>
+      <li><strong>allowed</strong> actions run and are recorded;</li>
+      <li><strong>blocked</strong> actions (outside the scopes, on the <code>deny</code> list, outside <code>hours</code>, over <code>max_amount</code> or a rate limit) never run, and an alert goes out;</li>
+      <li>actions in <code>confirm</code> <strong>wait for a person's yes</strong>; no answer means no;</li>
+      <li>a <strong>kill switch</strong> (<code>guard.stop()</code>) refuses everything until resumed.</li>
+    </ul>
+    ${jsonBlock(
+      {
+        sub: "avow:ops.example:agent:clerk",
+        scopes: ["browser.navigate:crm.example.com", "browser.click", "browser.type", "payment.initiate"],
+        limits: {
+          deny: ["file.delete"],
+          max_amount: { value: 5000, currency: "INR" },
+          max_actions_per_minute: 30,
+        },
+        confirm: ["payment.initiate"],
+      },
+      "Grant: the owner's rules (excerpt)"
+    )}
+    ${codeBlock(`from playwright.sync_api import sync_playwright
+from avow.guard import ActionBlocked, ActionGuard, console_approver, only, webhook_alert
+from avow.guard.playwright import GuardedPage
+
+guard = ActionGuard(
+    grants=[grant],               # the owner's rules, signed by the owner
+    card=card,                    # the agent's Agent Card
+    signer=agent_signer,          # the agent's own key: it signs the receipts
+    resolve_key=resolve_key,
+    receipts="receipts.jsonl",    # signed, hash-chained record of every decision
+    approver=console_approver(),  # asks in the terminal; plug in a phone or app approver
+    on_event=only(("blocked", "bypassed", "stopped"), webhook_alert("https://alerts.example/avow")),
+)
+
+with sync_playwright() as p:
+    page = GuardedPage(guard, p.chromium.launch().new_page(), screenshots=True)
+    page.goto("https://crm.example.com/")
+    page.fill("#search", "Ravi")             # allowed; typed text is never recorded
+    page.click("text=Invoices")              # allowed
+    try:
+        page.submit("#pay", label="Pay invoice", amount={"value": 1200, "currency": "INR"})
+    except ActionBlocked as e:
+        print("blocked:", e.decision.code)   # not_confirmed if the person said no`, "python", "agent.py")}
+    <p>The Playwright adapter checks every main-frame navigation, including links, scripts and server redirects to another host. Each decision becomes a signed Receipt (spec §8) in the agent's own log, with screenshot <em>hashes</em> as evidence. Screenshots and typed text stay on the device. Any function an agent calls can be guarded the same way with <code>@guard.guarded("file.delete", ...)</code>.</p>
+    <p>A guard only controls agents that act through it, so run the agent where the guard is its only way to act: its own browser profile, OS user or virtual machine. The action names (<code>browser.navigate:&lt;host&gt;</code>, <code>app.open:&lt;app&gt;</code>, <code>file.delete:&lt;label&gt;</code>, …) and the extra limits are a draft proposal for Avow 0.3: <a href="${config.repo}/blob/main/spec/proposals/AP-0001-computer-use-actions.md">AP-0001</a>. Comments welcome.</p>
+
     <h2 id="conformance">Conformance</h2>
     <p>An implementation is <strong>Avow Core ${config.specVersion} conformant</strong> when it can:</p>
     <ol>
@@ -354,10 +422,10 @@ npx avow --help                       # options for each command`,
 
   return page({
     path: "/developers/",
-    title: "Developers: TypeScript SDK and CLI quickstart",
+    title: "Developers: TypeScript and Python SDKs, CLI quickstart",
     crumb: "Developers",
     description:
-      "Quickstart for the Avow TypeScript SDK and CLI: keys, jwks.json, Agent Cards, Intents, Grants, Envelopes and Receipts, verifying requests, A2A and MCP.",
+      "Quickstart for the Avow TypeScript and Python SDKs and CLI: keys, Agent Cards, Grants, Envelopes, Receipts, A2A, MCP, and a guard for browser agents.",
     body,
     jsonLd: [
       {
@@ -389,6 +457,22 @@ npx avow --help                       # options for each command`,
         license: "https://www.apache.org/licenses/LICENSE-2.0",
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         publisher: { "@id": `${config.siteUrl}/#org` },
+      },
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        name: "Avow Python SDK (avowprotocol)",
+        description:
+          "Python SDK for the Avow trust protocol, plus a guard that enforces Avow Grants on agents that use browsers and apps, with approvals, a kill switch, alerts and signed receipts.",
+        codeRepository: `${config.repo}/tree/main/packages/python`,
+        url: `${config.siteUrl}/developers/#python`,
+        sameAs: "https://pypi.org/project/avowprotocol/",
+        programmingLanguage: "Python",
+        runtimePlatform: "Python 3.9+",
+        license: "https://www.apache.org/licenses/LICENSE-2.0",
+        version: "0.2.0",
+        author: { "@type": "Organization", name: "The Avow contributors", url: config.github },
+        creator: { "@type": "Organization", name: "SharyX", url: "https://sharyx.com" },
       },
     ],
   });

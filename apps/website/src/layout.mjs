@@ -128,7 +128,7 @@ export function orgLd() {
     url: `${config.siteUrl}/`,
     logo: `${config.siteUrl}/apple-touch-icon.png`,
     description: config.org.description,
-    sameAs: [config.github, config.repo, "https://www.npmjs.com/org/avowprotocol"],
+    sameAs: [config.github, config.repo, "https://www.npmjs.com/org/avowprotocol", "https://pypi.org/project/avowprotocol/"],
     founder: { "@type": "Organization", name: "SharyX", url: "https://sharyx.com" },
   };
 }

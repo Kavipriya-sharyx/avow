@@ -12,11 +12,14 @@ export function escapeHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
-// Build-time syntax colouring for JSON / JS / shell: strings, object keys and comments.
+// Build-time syntax colouring for JSON / JS / Python / shell: strings, object keys and comments.
 export function highlight(raw, lang = "") {
+  const py = lang === "python" || lang === "py";
   const re = lang === "sh" || lang === "bash" || lang === "http" || lang === "text"
     ? /(#[^\n]*)/g
-    : /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)(\s*:)?|(\/\/[^\n]*)/g;
+    : py
+      ? /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')(\s*:)?|(#[^\n]*)/g
+      : /("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)(\s*:)?|(\/\/[^\n]*)/g;
   let out = "";
   let last = 0;
   for (const m of raw.matchAll(re)) {
