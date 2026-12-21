@@ -14,3 +14,10 @@ deploy/*.private.jwk.json
 *.private.jwk.json
 !conformance/keys/*
 avow-test-keys/
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+packages/python/dist/
