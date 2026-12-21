@@ -160,6 +160,7 @@ class ActionGuard:
         self._clock = clock
         self._approver = approver or deny_all_approver
         self._on_event = on_event
+        self._listeners: List[EventHandler] = []
         self._warn_ratio = limit_warning_ratio
         self._lock = threading.RLock()
         self._stopped: Optional[str] = None
@@ -187,6 +188,11 @@ class ActionGuard:
         self.grant: Dict[str, Any] = dict(result.effective)
         self.limits: Dict[str, Any] = dict(self.grant.get("limits") or {})
         self._grant_ref = avow_hash(self._grants[0])
+
+    @property
+    def card_jws(self) -> str:
+        """The agent's Agent Card as given (a JWS)."""
+        return self._card_jws
 
     def refresh(self) -> None:
         """Re-verify card and grants, for example after a revocation list update."""
@@ -371,8 +377,13 @@ class ActionGuard:
             payload["evidence"] = evidence
         return self.log.append(payload, self._signer, now=int(self._clock()))
 
+    def add_listener(self, handler: EventHandler) -> None:
+        """Also send every event to `handler` (MonitorLink uses this)."""
+        self._listeners.append(handler)
+
     def _emit(self, kind: str, action: Optional[Action], code: Optional[str], reason: str) -> None:
-        if not self._on_event:
+        handlers = ([self._on_event] if self._on_event else []) + list(self._listeners)
+        if not handlers:
             return
         event = {
             "type": kind,
@@ -384,7 +395,8 @@ class ActionGuard:
             "reason": reason,
             "at": int(self._clock()),
         }
-        try:
-            self._on_event(event)
-        except Exception:
-            pass  # an alert channel failing must never let an action through or crash the agent
+        for h in handlers:
+            try:
+                h(event)
+            except Exception:
+                pass  # an alert channel failing must never let an action through or crash the agent

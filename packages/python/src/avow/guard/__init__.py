@@ -12,6 +12,7 @@ from .core import (
 )
 from .receipt_log import ReceiptLog
 from .alerts import email_alert, fan_out, only, webhook_alert
+from .monitor_link import MonitorLink
 
 __all__ = [
     "Action",
@@ -20,6 +21,7 @@ __all__ = [
     "Approval",
     "Decision",
     "GuardSetupError",
+    "MonitorLink",
     "ReceiptLog",
     "console_approver",
     "deny_all_approver",

@@ -32,6 +32,9 @@ dependencies = ["cryptography>=42"]
 playwright = ["playwright>=1.40"]
 test = ["pytest>=7"]
 
+[project.scripts]
+avow-monitor = "avow.monitor.__main__:main"
+
 [project.urls]
 Homepage = "https://avowprotocol.dev"
 Documentation = "https://avowprotocol.dev/developers"

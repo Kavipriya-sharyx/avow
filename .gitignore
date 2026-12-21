@@ -21,3 +21,4 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 packages/python/dist/
+avow-monitor*.db*

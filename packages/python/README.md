@@ -109,6 +109,36 @@ A guard constrains only agents that act through it: run the agent where the guar
 only way to act (its own browser profile, OS user or VM). `examples/guard_demo.py` shows
 allow / block / ask in a terminal.
 
+## Avow Monitor: one dashboard for all your guarded agents
+
+A self-hosted dashboard (standard library only, SQLite). Guards send their signed receipts to it;
+the monitor checks every signature and that no receipt is missing or changed, shows today's
+activity, blocked actions and alerts per agent, emails alerts (one summary per batch, urgent ones
+at once), and has a **Stop** button per agent that takes effect at the agent's next check-in
+(a few seconds). Nothing leaves your own server.
+
+```sh
+export AVOW_MONITOR_ADMIN_TOKEN="$(python -c 'import secrets;print(secrets.token_urlsafe(24))')"
+export AVOW_MONITOR_INGEST_TOKEN="$(python -c 'import secrets;print(secrets.token_urlsafe(24))')"
+# optional email alerts
+export AVOW_MONITOR_SMTP_HOST=smtp.example.com AVOW_MONITOR_SMTP_PORT=587 \
+       AVOW_MONITOR_SMTP_USER=alerts@example.com AVOW_MONITOR_SMTP_PASSWORD=... \
+       AVOW_MONITOR_SMTP_TO=owner@example.com
+avow-monitor --trust trust.json          # operator keys you trust; or --well-known
+```
+
+Then connect each guard:
+
+```python
+from avow.guard import MonitorLink
+MonitorLink(guard, "https://monitor.example.com", token=os.environ["AVOW_MONITOR_INGEST_TOKEN"]).start()
+```
+
+The monitor listens on 127.0.0.1:8790 by default: put it behind HTTPS (nginx, Caddy) to reach
+it from other machines, and pass `--secure-cookies`. If the monitor is down, agents keep working
+under their rules and send their receipts later. `examples/monitor_demo.py` runs a monitor with
+two demo agents on your computer.
+
 ## Conformance
 
 Avow Core 0.2 conformant: `tests/test_conformance.py` runs every vector in
