@@ -14,10 +14,13 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        python: ["3.9", "3.13"]
+        include:
+          - { python: "3.9", os: ubuntu-22.04 } # newer runner images no longer ship 3.9
+          - { python: "3.13", os: ubuntu-latest }
     defaults:
       run:
         working-directory: packages/python
