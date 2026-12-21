@@ -258,6 +258,63 @@
     return box;
   }
 
+  var REPORT_REASONS = [
+    ["scam", "Scam or fraud attempt"],
+    ["impersonation", "Pretending to be someone else"],
+    ["ignored_opt_out", "Kept contacting me after I said stop"],
+    ["not_ai_disclosed", "Did not say it was an AI"],
+    ["wrong_purpose", "The contact was not about what it said"],
+    ["harassment", "Harassment or too many contacts"],
+    ["other", "Something else"]
+  ];
+
+  // Report form: sends { target, reason, detail } to the registry. target is the verify code or the agent's Avow ID.
+  function reportBox(target) {
+    var box = el("div", { class: "result-actions report" });
+    var open = el("button", { type: "button", class: "btn", "aria-expanded": "false", text: "Report this contact" });
+    var formEl = el("form", { class: "report-form", hidden: "hidden", novalidate: "novalidate" });
+    var reason = el("select", { id: "report-reason", required: "required" }, [el("option", { value: "", text: "Choose a reason" })]);
+    REPORT_REASONS.forEach(function (r) { reason.appendChild(el("option", { value: r[0], text: r[1] })); });
+    var detail = el("textarea", { id: "report-detail", maxlength: "1000", rows: "3", placeholder: "What happened? (optional, no passwords or card numbers)" });
+    var send = el("button", { type: "submit", class: "btn btn-primary", text: "Send report" });
+    var msg = el("p", { class: "small", role: "status", "aria-live": "polite" });
+    formEl.appendChild(el("label", { for: "report-reason", text: "Why are you reporting this?" }));
+    formEl.appendChild(reason);
+    formEl.appendChild(el("label", { for: "report-detail", text: "Details" }));
+    formEl.appendChild(detail);
+    formEl.appendChild(el("p", { class: "small muted", text: "Reports are counted on this agent's public record. Your phone number and name are not sent." }));
+    formEl.appendChild(send);
+    formEl.appendChild(msg);
+    box.appendChild(el("h3", { text: "Something wrong with this contact?" }));
+    box.appendChild(open);
+    box.appendChild(formEl);
+    open.addEventListener("click", function () {
+      formEl.hidden = !formEl.hidden;
+      open.setAttribute("aria-expanded", String(!formEl.hidden));
+      if (!formEl.hidden) reason.focus();
+    });
+    formEl.addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (!reason.value) { msg.textContent = "Please choose a reason."; reason.focus(); return; }
+      send.disabled = true;
+      msg.textContent = "Sending…";
+      request(API + "/api/v1/reports", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ target: target, reason: reason.value, detail: detail.value.trim().slice(0, 1000) }) })
+        .then(function (res) {
+          if (res.status === 201) {
+            formEl.textContent = "";
+            formEl.appendChild(el("p", { role: "status", text: "Thank you. Your report is recorded and counted on this agent's public record." }));
+            open.hidden = true;
+            return;
+          }
+          send.disabled = false;
+          msg.textContent = res.status === 429 ? "Too many reports from this connection. Please try again later."
+            : res.status === 404 ? "The registry no longer knows this code or agent, so it can't take a report."
+            : "The report could not be sent. Please try again.";
+        }, function () { send.disabled = false; msg.textContent = "Could not reach the registry. Please try again."; });
+    });
+    return box;
+  }
+
   function statusOf(data, primary) {
     var s = str(data.status || data.state || "").toLowerCase();
     var now = Date.now() / 1000;
@@ -269,7 +326,7 @@
     return "unknown";
   }
 
-  function showResult(data) {
+  function showResult(data, ctx) {
     var primary = obj(data.intent) || obj(data.payload) || obj(data.object) || obj(data.jws) || obj(data.card) || null;
     var level = str(data.assurance || data.level || data.assurance_level || (data.card && data.card.assurance) || (data.agent && data.agent.level) || (data.signer && data.signer.level) || "").toUpperCase();
     if (!/^L[0-3]$/.test(level)) level = "";
@@ -294,6 +351,10 @@
       if (st === "expired") card.appendChild(actions(data));
       card.appendChild(adviceBlock());
     }
+    // Only a registered agent can be reported: the code itself, or the signer the registry knows. Never an unverified claim.
+    var known = obj(data.agent) || obj(data.signer);
+    var target = ctx && ctx.code ? ctx.code : (known && st !== "invalid" ? str(known.id) : "");
+    if (target && st !== "unknown" && (ctx && ctx.code || st === "valid" || st === "revoked")) card.appendChild(reportBox(target));
     show(card);
   }
 
@@ -314,7 +375,7 @@
       if (!data || typeof data !== "object") return showError("The registry sent an answer this page doesn't understand.");
       if (res.status === 410 && !data.status) data.status = "expired";
       if (res.status >= 400 && res.status !== 410 && data.valid == null && !data.status) data.valid = false;
-      showResult(data);
+      showResult(data, ctx);
     }, function () {
       res.ok ? showError("The registry sent an answer this page doesn't understand.") : showUnreachable(ctx.jws);
     });

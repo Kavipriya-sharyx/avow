@@ -462,3 +462,13 @@ textarea.token-input:focus { border-color: var(--accent); outline: none; box-sha
   .site-header, .site-footer, .filters, .theme-toggle, .toc { display: none !important; }
   body { background: #fff; color: #000; }
 }
+
+/* Report form on the verify page */
+.report-form { display: grid; gap: 8px; margin-top: 12px; max-width: 34rem; }
+.report-form[hidden] { display: none; }
+.report-form label { font-weight: 600; font-size: 0.94rem; margin-top: 4px; }
+.report-form select, .report-form textarea { font-size: 16px; line-height: 1.4; font-family: inherit; color: var(--ink); background: var(--bg); border: 2px solid var(--line-2); border-radius: 10px; padding: 10px 12px; min-height: 44px; width: 100%; }
+.report-form textarea { resize: vertical; }
+.report-form select:focus, .report-form textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 4px var(--accent-soft); }
+.report-form .btn { justify-self: start; min-height: 44px; }
+.report .btn[hidden] { display: none; }
