@@ -1,0 +1,81 @@
+name: Test and deploy staging
+
+# Every pull request: build + tests + secret scan.
+# Push (merge) to the "staging" branch: the same checks, then deploy to
+#   https://avow-staging.161-97-111-56.sslip.io   (never indexed, own database, own keys)
+# Production (avowprotocol.dev) is NOT deployed from here: the owner releases it by hand from main.
+
+on:
+  pull_request:
+    branches: [staging, main]
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: avow-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Secret scan (gitleaks)
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks git --no-banner --redact -v --log-opts="-n 50" .
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Build
+        run: |
+          npm run build -w @avowprotocol/sdk
+          npm run build -w @avowprotocol/registry
+          npm run build -w @avowprotocol/cli
+          npm run build -w @avowprotocol/mcp
+
+      - name: Tests
+        run: |
+          npm test -w @avowprotocol/sdk
+          npm test -w @avowprotocol/registry
+
+      - name: Package release bundle
+        if: github.event_name != 'pull_request' && github.ref_name == 'staging'
+        run: |
+          B=$RUNNER_TEMP/bundle; rm -rf "$B"; mkdir -p "$B/server/dist" "$B/server/src" "$B/site"
+          npx -y esbuild@0.24.2 apps/registry/dist/main.js --bundle --platform=node --format=esm --target=node20 \
+            --external:pg-native --outfile="$B/server/dist/main.mjs" \
+            --banner:js="import{createRequire as __cr}from'module';const require=__cr(import.meta.url);"
+          cp apps/registry/src/schema.sql "$B/server/src/"
+          AVOW_SITE_URL=https://avow-staging.161-97-111-56.sslip.io AVOW_NOINDEX=1 npm run build -w @avowprotocol/website
+          cp -r apps/website/dist/. "$B/site/"
+          echo "$GITHUB_SHA" > "$B/REVISION"
+          tar -C "$B" -czf "$RUNNER_TEMP/release.tgz" .
+
+      - name: Deploy to staging
+        if: github.event_name != 'pull_request' && github.ref_name == 'staging'
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.AVOW_STAGING_DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.AVOW_STAGING_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.AVOW_STAGING_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key; chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # The server key only accepts "staging <sha>"; it cannot touch production.
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "avow-deploy@$DEPLOY_HOST" "staging $GITHUB_SHA" < "$RUNNER_TEMP/release.tgz"
+          curl -sf https://avow-staging.161-97-111-56.sslip.io/health
