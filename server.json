@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.avowprotocol/avow",
+  "title": "Avow",
+  "description": "Verify AI agents, calls, permissions and MCP tools with the open Avow trust protocol.",
+  "websiteUrl": "https://avowprotocol.dev",
+  "repository": {
+    "url": "https://github.com/avowprotocol/avow",
+    "source": "github",
+    "subfolder": "packages/mcp"
+  },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@avowprotocol/mcp",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "AVOW_REGISTRY_URL",
+          "description": "Avow registry used for verify codes and agent search",
+          "default": "https://avowprotocol.dev",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}

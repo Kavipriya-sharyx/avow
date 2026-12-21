@@ -1,0 +1,63 @@
+# Publishes server.json (the Avow MCP server listing) to the official MCP Registry,
+# https://registry.modelcontextprotocol.io, under io.github.avowprotocol/avow.
+#
+# It does NOT publish to npm: publish @avowprotocol/mcp to npm first (by hand, with 2FA),
+# with the same version as server.json, then run this workflow from the Actions tab
+# ("Run workflow") or push a tag like mcp-v0.2.0.
+#
+# Auth is GitHub OIDC: no secrets. The registry grants io.github.avowprotocol/* because
+# this workflow runs in a repository owned by the avowprotocol organisation.
+name: Publish to MCP Registry
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["mcp-v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.28
+      # sha256 of mcp-publisher_linux_amd64.tar.gz from registry_1.8.28_checksums.txt in that release.
+      MCP_PUBLISHER_SHA256: 8ba42ca239ce11eea875c006dd258e7992ee0bbac2ebc8adcb3a5aeeb9493943
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check server.json matches the npm package
+        run: |
+          set -euo pipefail
+          NAME=$(jq -r '.name' server.json)
+          PKG=$(jq -r '.packages[0].identifier' server.json)
+          VER=$(jq -r '.packages[0].version' server.json)
+          echo "Listing $NAME -> $PKG@$VER"
+          META=$(curl -fsS "https://registry.npmjs.org/${PKG/\//%2f}/$VER")
+          test "$(echo "$META" | jq -r '.mcpName')" = "$NAME" || { echo "mcpName in $PKG@$VER is not $NAME"; exit 1; }
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          FILE="mcp-publisher_linux_amd64.tar.gz"
+          curl -fsSL -o "$FILE" "$BASE/$FILE"
+          curl -fsSL -o "$FILE.sigstore.json" "$BASE/$FILE.sigstore.json"
+          echo "${MCP_PUBLISHER_SHA256}  $FILE" | sha256sum -c -
+          cosign verify-blob "$FILE" \
+            --bundle "$FILE.sigstore.json" \
+            --certificate-identity-regexp '^https://github\.com/modelcontextprotocol/registry/' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          tar xzf "$FILE" mcp-publisher
+          ./mcp-publisher --help >/dev/null
+
+      - name: Log in with GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish
+        run: ./mcp-publisher publish
