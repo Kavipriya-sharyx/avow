@@ -42,7 +42,7 @@ var KEY='avow-admin-token';
 var METRICS=[
  ['visitor','Unique visitors'],['pageview','Page views'],['card_registered','Cards registered'],['card_updated','Cards updated'],
  ['intent_registered','Intents registered'],['code_lookup','Verify-code lookups'],['verify_api','Verify API calls'],
- ['report','Reports'],['revocation_sync','Revocation syncs'],['log_head','Log heads published']];
+ ['report','Reports'],['report_fake_code','Fake-code reports'],['revocation_sync','Revocation syncs'],['log_head','Log heads published']];
 var $=function(id){return document.getElementById(id)};
 function h(tag,attrs,kids){var e=document.createElement(tag);if(attrs)for(var k in attrs){if(k==='text')e.textContent=attrs[k];else e.setAttribute(k,attrs[k])}
  (kids||[]).forEach(function(c){if(c!=null)e.appendChild(typeof c==='string'?document.createTextNode(c):c)});return e}

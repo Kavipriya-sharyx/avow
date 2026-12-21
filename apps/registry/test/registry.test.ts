@@ -172,6 +172,16 @@ describe('Avow registry', () => {
     expect((await app.inject({ url: `/api/v1/verify/code/${code}` })).json().reports).toBe(1);
   });
 
+  it('takes reports against unknown codes as possible fakes, never linked to an agent', async () => {
+    const { app, card } = await setup();
+    await post(app, '/api/v1/cards', { jws: card });
+    const r = await post(app, '/api/v1/reports', { target: '000 111', reason: 'scam', from: '+91 98765 43210', detail: 'said it was my bank' });
+    expect(r.statusCode).toBe(201);
+    expect(r.json()).toMatchObject({ ok: true, fake_code: true });
+    expect((await post(app, '/api/v1/reports', { target: '000111', reason: 'scam', from: 'call me' })).statusCode).toBe(400);
+    expect((await post(app, '/api/v1/reports', { target: 'avow:nobody.example:agent:x', reason: 'scam' })).statusCode).toBe(404);
+  });
+
   it('answers browsers only from allowed origins', async () => {
     const { app } = await setup();
     const ok = await app.inject({ url: '/health', headers: { origin: 'https://avowprotocol.dev' } });

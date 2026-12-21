@@ -170,7 +170,8 @@
   function showNotFound(code) {
     show(el("div", { class: "result-card bad" }, [
       head("bad", "No match for " + code.slice(0, 3) + " " + code.slice(3), "No current call or message uses this code. Check the digits, or the code may have expired."),
-      adviceBlock()
+      adviceBlock(),
+      reportBox(code, true)
     ]));
   }
 
@@ -268,10 +269,11 @@
     ["other", "Something else"]
   ];
 
-  // Report form: sends { target, reason, detail } to the registry. target is the verify code or the agent's Avow ID.
-  function reportBox(target) {
+  // Report form: sends { target, reason, detail, from } to the registry. target is the verify code or the agent's Avow ID.
+  // fake: the code is not registered, so the report is about a possible fake and can carry the caller's number.
+  function reportBox(target, fake) {
     var box = el("div", { class: "result-actions report" });
-    var open = el("button", { type: "button", class: "btn", "aria-expanded": "false", text: "Report this contact" });
+    var open = el("button", { type: "button", class: "btn", "aria-expanded": "false", text: fake ? "Report this code" : "Report this contact" });
     var formEl = el("form", { class: "report-form", hidden: "hidden", novalidate: "novalidate" });
     var reason = el("select", { id: "report-reason", required: "required" }, [el("option", { value: "", text: "Choose a reason" })]);
     REPORT_REASONS.forEach(function (r) { reason.appendChild(el("option", { value: r[0], text: r[1] })); });
@@ -280,12 +282,19 @@
     var msg = el("p", { class: "small", role: "status", "aria-live": "polite" });
     formEl.appendChild(el("label", { for: "report-reason", text: "Why are you reporting this?" }));
     formEl.appendChild(reason);
+    var from = el("input", { id: "report-from", type: "tel", inputmode: "tel", autocomplete: "off", maxlength: "20", placeholder: "+91 98765 43210" });
+    if (fake) {
+      formEl.appendChild(el("label", { for: "report-from", text: "The number that called or messaged you (optional, with country code)" }));
+      formEl.appendChild(from);
+    }
     formEl.appendChild(el("label", { for: "report-detail", text: "Details" }));
     formEl.appendChild(detail);
-    formEl.appendChild(el("p", { class: "small muted", text: "Reports are counted on this agent's public record. Your phone number and name are not sent." }));
+    formEl.appendChild(el("p", { class: "small muted", text: fake
+      ? "This code is not registered with Avow. Your report is kept to help spot scam numbers. Your own number and name are not sent."
+      : "Reports are counted on this agent's public record. Your phone number and name are not sent." }));
     formEl.appendChild(send);
     formEl.appendChild(msg);
-    box.appendChild(el("h3", { text: "Something wrong with this contact?" }));
+    box.appendChild(el("h3", { text: fake ? "Someone gave you this code?" : "Something wrong with this contact?" }));
     box.appendChild(open);
     box.appendChild(formEl);
     open.addEventListener("click", function () {
@@ -296,13 +305,17 @@
     formEl.addEventListener("submit", function (e) {
       e.preventDefault();
       if (!reason.value) { msg.textContent = "Please choose a reason."; reason.focus(); return; }
+      var fromVal = fake ? from.value.replace(/[\s().-]/g, "") : "";
+      if (fromVal && !/^\+[1-9]\d{6,14}$/.test(fromVal)) { msg.textContent = "Please write the number with its country code, like +91 98765 43210, or leave it empty."; from.focus(); return; }
       send.disabled = true;
       msg.textContent = "Sending…";
-      request(API + "/api/v1/reports", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ target: target, reason: reason.value, detail: detail.value.trim().slice(0, 1000) }) })
+      request(API + "/api/v1/reports", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(fromVal ? { target: target, reason: reason.value, detail: detail.value.trim().slice(0, 1000), from: fromVal } : { target: target, reason: reason.value, detail: detail.value.trim().slice(0, 1000) }) })
         .then(function (res) {
           if (res.status === 201) {
             formEl.textContent = "";
-            formEl.appendChild(el("p", { role: "status", text: "Thank you. Your report is recorded and counted on this agent's public record." }));
+            formEl.appendChild(el("p", { role: "status", text: fake
+              ? "Thank you. Your report is recorded and helps warn others about this number."
+              : "Thank you. Your report is recorded and counted on this agent's public record." }));
             open.hidden = true;
             return;
           }
