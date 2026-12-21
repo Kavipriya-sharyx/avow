@@ -73,6 +73,42 @@ Key resolvers are plain callables `(iss, kid) -> public JWK | None`. Network res
 (`well_known_resolver`, `well_known_revocations`, `well_known_card_resolver`) use urllib
 by default and accept a `fetch(url, headers) -> (status, body_bytes)` callable.
 
+## Guard for agents that use browsers, apps and files
+
+`avow.guard` checks every action an agent takes against its Avow Grant before it happens:
+allowed scopes, a `deny` list, hours, `max_amount`, `max_actions_per_minute` / `_per_day`,
+and `confirm` (a person must say yes). It has a kill switch, sends events to alert channels
+(email, webhooks), and writes a signed, hash-chained receipt for every decision. Typed text
+and screenshots never go into receipts; only screenshot hashes do. Action names follow the
+draft proposal `spec/proposals/AP-0001-computer-use-actions.md`.
+
+```python
+from avow.guard import Action, ActionBlocked, ActionGuard, console_approver, email_alert, only
+
+guard = ActionGuard(grants=[grant], card=card, signer=agent_signer, resolve_key=resolve_key,
+                    receipts="receipts.jsonl", approver=console_approver(),
+                    on_event=only(("blocked", "bypassed", "stopped"), my_alert))
+
+guard.perform(Action("file.write", "reports", "save summary"), lambda: save())
+guard.stop("owner pressed stop")          # refuses everything until guard.resume()
+```
+
+With Playwright (`pip install "avowprotocol[playwright]"`), wrap the page the agent uses.
+Clicks, typing, submits, uploads and every main-frame navigation (including links, scripts
+and server redirects to other hosts) are checked:
+
+```python
+from avow.guard.playwright import GuardedPage
+page = GuardedPage(guard, browser.new_page(), screenshots=True)
+page.goto("https://crm.example.com/")
+page.fill("#search", "Ravi")
+page.submit("#pay", label="Pay invoice", amount={"value": 1200, "currency": "INR"})
+```
+
+A guard constrains only agents that act through it: run the agent where the guard is its
+only way to act (its own browser profile, OS user or VM). `examples/guard_demo.py` shows
+allow / block / ask in a terminal.
+
 ## Conformance
 
 Avow Core 0.2 conformant: `tests/test_conformance.py` runs every vector in

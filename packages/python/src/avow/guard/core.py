@@ -338,6 +338,13 @@ class ActionGuard:
 
         return wrap
 
+    def report_violation(self, action: Action, decision: Decision, reason: str) -> None:
+        """Record and alert an action that happened outside the guard's control (adapters
+        call this when they detect one). The receipt says "failed" with code "bypassed"."""
+        bypass = Decision(action, "deny", "bypassed", f"{reason}: {decision.reason}")
+        self._record(action, "failed", bypass)
+        self._emit("bypassed", action, "bypassed", bypass.reason)
+
     # -- receipts and events -----------------------------------------------------------------
 
     def _record(self, action: Action, outcome: str, decision: Decision, *, confirmed_by: Optional[Dict[str, str]] = None, evidence: Optional[List[Dict[str, str]]] = None, error: Optional[str] = None) -> str:

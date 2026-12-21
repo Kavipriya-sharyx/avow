@@ -248,6 +248,12 @@ class FakeRoute:
     def abort(self, reason=""):
         self.result = "aborted"
 
+    def fetch(self, **kw):
+        return type("Resp", (), {"status": 200, "headers": {}})()
+
+    def fulfill(self, response=None, **kw):
+        self.result = "continued"
+
 
 class FakePage:
     def __init__(self):
@@ -258,6 +264,9 @@ class FakePage:
 
     def route(self, pattern, handler):
         self.handler = handler
+
+    def on(self, event, handler):
+        pass
 
     def goto(self, url, **kw):
         r = FakeRoute(FakeRequest(url, self.main_frame))

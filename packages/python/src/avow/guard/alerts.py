@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, Iterable, Optional
 Event = Dict[str, Any]
 Handler = Callable[[Event], None]
 
-ALERT_TYPES = ("blocked", "rejected", "failed", "stopped", "limit_near", "needs_approval")
+ALERT_TYPES = ("bypassed", "blocked", "rejected", "failed", "stopped", "limit_near", "needs_approval")
 
 
 def text_of(event: Event) -> str:

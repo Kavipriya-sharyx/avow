@@ -16,8 +16,8 @@ navigation to a host the grant does not allow is aborted and recorded as denied.
 from __future__ import annotations
 
 import threading
-from typing import Any, Dict, List, Optional
-from urllib.parse import urlsplit
+from typing import Any, Dict, List, Optional, Set
+from urllib.parse import urljoin, urlsplit
 
 from .. import hash as avow_hash
 from .core import Action, ActionBlocked, ActionGuard
@@ -29,6 +29,15 @@ def host_of(url: str) -> str:
     return (urlsplit(url).hostname or "").lower()
 
 
+def safe_url(url: str) -> str:
+    """The URL without query string, fragment or user info: these often hold typed text,
+    tokens or personal data, which must not go into receipts."""
+    u = urlsplit(url)
+    host = (u.hostname or "").lower()
+    port = f":{u.port}" if u.port else ""
+    return f"{u.scheme}://{host}{port}{u.path}"[:200] if u.scheme else url.split("?")[0].split("#")[0][:200]
+
+
 class GuardedPage:
     """Wraps a sync Playwright Page. Anything not wrapped here is passed through via
     `.page`; agents should be given only the GuardedPage."""
@@ -37,10 +46,11 @@ class GuardedPage:
         self.guard = guard
         self.page = page
         self.screenshots = screenshots
-        self._expected: Optional[str] = None
+        self._approved: Set[str] = set()
         self._lock = threading.Lock()
         if check_navigations:
             page.route("**/*", self._route)
+            page.on("framenavigated", self._landed)
 
     # -- helpers ---------------------------------------------------------------------------
 
@@ -68,13 +78,54 @@ class GuardedPage:
             return
         host = host_of(req.url)
         with self._lock:
-            if self._expected is not None and host == self._expected:
-                route.continue_()  # already checked and recorded by goto()
+            pre_approved = host in self._approved
+            if pre_approved:
+                self._approved.discard(host)
+        if not pre_approved:
+            try:
+                self.guard.perform(Action("browser.navigate", host or None, safe_url(req.url)), lambda: None)
+            except ActionBlocked:
+                route.abort("blockedbyclient")
                 return
+        self._forward(route)
+
+    def _forward(self, route: Any) -> None:
+        """Fetch the page without following redirects, so a redirect to another host is checked
+        before the browser follows it (Playwright does not route followed redirects)."""
+        req = route.request
         try:
-            self.guard.perform(Action("browser.navigate", host or None, req.url[:200]), route.continue_)
-        except ActionBlocked:
-            route.abort("blockedbyclient")
+            resp = route.fetch(max_redirects=0)
+        except Exception:
+            route.abort("failed")
+            return
+        location = resp.headers.get("location") if 300 <= resp.status < 400 else None
+        if location:
+            target = urljoin(req.url, location)
+            th = host_of(target)
+            try:
+                self.guard.perform(Action("browser.navigate", th or None, safe_url(target), detail={"redirect_from": host_of(req.url)}), lambda: None)
+            except ActionBlocked:
+                route.abort("blockedbyclient")
+                return
+            with self._lock:
+                self._approved.add(th)  # the browser's follow-up request is already checked
+        route.fulfill(response=resp)
+
+    def _landed(self, frame: Any) -> None:
+        """Safety net: if the main page ever ends up on a host the grant does not allow (a
+        path the routing did not see, such as a service worker), record it, alert, and leave."""
+        if frame != self.page.main_frame:
+            return
+        url = frame.url
+        if not url.startswith(("http://", "https://")):
+            return
+        decision = self.guard.check(Action("browser.navigate", host_of(url) or None, safe_url(url)))
+        if decision.outcome == "deny" and decision.code == "scope_denied":
+            self.guard.report_violation(decision.action, decision, "the page reached a host the grant does not allow")
+            try:
+                self.page.evaluate("location.replace('about:blank')")
+            except Exception:
+                pass
 
     # -- guarded actions -------------------------------------------------------------------
 
@@ -83,14 +134,14 @@ class GuardedPage:
 
         def go() -> Any:
             with self._lock:
-                self._expected = host
+                self._approved.add(host)  # checked and recorded by this goto()
             try:
                 return self.page.goto(url, **kw)
             finally:
                 with self._lock:
-                    self._expected = None
+                    self._approved.discard(host)
 
-        return self._do("browser.navigate", url[:200], go, resource=host or None)
+        return self._do("browser.navigate", safe_url(url), go, resource=host or None)
 
     def click(self, selector: str, label: Optional[str] = None, **kw: Any) -> Any:
         return self._do("browser.click", label or selector, lambda: self.page.click(selector, **kw))
