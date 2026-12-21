@@ -1,0 +1,4 @@
+call_id,file_path,staff_id,staff_channel,staff_start,staff_end
+call_001,recordings/call_001.wav,staff_01,0,,
+call_002,recordings/call_002.wav,staff_02,1,,
+call_003,recordings/call_003.wav,staff_01,,12.5,48.0

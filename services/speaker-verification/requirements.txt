@@ -1,0 +1,7 @@
+-r requirements-base.txt
+# CPU wheels come from the PyTorch index (the Dockerfile passes it).
+torch==2.5.1
+torchaudio==2.5.1
+speechbrain==1.0.3
+# speechbrain 1.0.3 uses an argument that huggingface_hub 1.0 removed.
+huggingface_hub==0.26.5

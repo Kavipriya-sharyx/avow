@@ -22,3 +22,24 @@ __pycache__/
 .pytest_cache/
 packages/python/dist/
 avow-monitor*.db*
+
+# Speaker verification: voice recordings, embeddings and labels are biometric data. Never commit them.
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.opus
+*.m4a
+*.aac
+*.amr
+*.webm
+*.npy
+*.npz
+*embedding*.json
+labels.csv
+services/speaker-verification/data/
+services/speaker-verification/reports/
+services/speaker-verification/**/report.json
+services/speaker-verification/**/report.md
+services/speaker-verification/**/histogram.png
+!services/speaker-verification/.env.example

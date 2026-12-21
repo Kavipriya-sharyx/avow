@@ -1,0 +1,8 @@
+# Everything except the model libraries. The fast tests need only this (plus requirements-dev.txt).
+fastapi==0.115.6
+uvicorn==0.34.0
+python-multipart==0.0.20
+numpy==1.26.4
+scipy==1.14.1
+soundfile==0.12.1
+matplotlib==3.9.4

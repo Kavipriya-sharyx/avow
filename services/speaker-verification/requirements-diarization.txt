@@ -1,0 +1,4 @@
+# Optional, local runs only, not in the Docker image. Not tested with real models.
+# Needs HF_TOKEN and accepted terms for pyannote/speaker-diarization-3.1 and pyannote/segmentation-3.0.
+-r requirements.txt
+pyannote.audio==3.3.2

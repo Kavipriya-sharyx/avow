@@ -1,0 +1,24 @@
+# Speaker verification, reachable from this machine only.
+#   cp .env.example .env  (set API_TOKEN_SHA256)  &&  docker compose up -d --build
+name: avow-speaker-verification
+services:
+  speaker-verification:
+    build: .
+    image: avow-speaker-verification
+    restart: unless-stopped
+    ports: ["127.0.0.1:8791:8791"]
+    environment:
+      API_TOKEN_SHA256: ${API_TOKEN_SHA256:-}
+      SAME_SPEAKER_THRESHOLD: ${SAME_SPEAKER_THRESHOLD:-0.25}
+      ALLOW_MONO_WHOLE_FILE: ${ALLOW_MONO_WHOLE_FILE:-false}
+    read_only: true
+    # Uploads live in memory only and are gone when the container stops.
+    tmpfs: ["/tmp:size=1g,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    memswap_limit: 3g  # no swapping of audio or embeddings to disk
+    cpus: 2
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

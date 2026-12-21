@@ -1,0 +1,7 @@
+# Only what the image needs. Recordings, labels, reports and .env can never enter the build.
+**
+!requirements.txt
+!requirements-base.txt
+!constraints.txt
+!scripts/download_model.py
+!app/*.py
