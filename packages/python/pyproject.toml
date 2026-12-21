@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "avowprotocol"
-version = "0.2.0"
-description = "Python SDK for the Avow trust protocol (Agent Cards, Grants, Envelopes, Receipts) and a guard for agents that use browsers and apps."
+version = "0.3.0"
+description = "Python SDK for the Avow trust protocol, a guard for agents that use browsers and apps, and a self-hosted monitoring dashboard."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.9"
