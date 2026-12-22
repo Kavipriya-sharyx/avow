@@ -1,5 +1,5 @@
-# Speaker verification, reachable from this machine only.
-#   cp .env.example .env  (set API_TOKEN_SHA256)  &&  docker compose up -d --build
+# Speaker verification with its own database and a development Vault. Everything is reachable from this machine only.
+# Setup steps are in README.md ("Run it"). The dev-mode Vault keeps its keys in memory: development only.
 name: avow-speaker-verification
 services:
   speaker-verification:
@@ -8,17 +8,54 @@ services:
     restart: unless-stopped
     ports: ["127.0.0.1:8791:8791"]
     environment:
-      API_TOKEN_SHA256: ${API_TOKEN_SHA256:-}
+      CUSTOMERS_FILE: /run/secrets/customers
+      ADMIN_TOKEN_SHA256: ${ADMIN_TOKEN_SHA256:-}
       SAME_SPEAKER_THRESHOLD: ${SAME_SPEAKER_THRESHOLD:-0.25}
       ALLOW_MONO_WHOLE_FILE: ${ALLOW_MONO_WHOLE_FILE:-false}
+      VAULT_ADDR: ${VAULT_ADDR_IN_COMPOSE:-http://vault:8200}
+      VAULT_TOKEN: ${SPEAKER_VAULT_TOKEN:-}
+      VAULT_ROLE_ID: ${VAULT_ROLE_ID:-}
+      VAULT_SECRET_ID: ${VAULT_SECRET_ID:-}
+      VAULT_SHRED_TOKEN: ${SPEAKER_VAULT_SHRED_TOKEN:-}
+      DATABASE_URL: postgresql://speaker:${SPEAKER_DB_PASSWORD:-}@db:5432/speaker
+    secrets: [customers]
+    depends_on: [db, vault]
     read_only: true
-    # Uploads live in memory only and are gone when the container stops.
+    # Uploads live in memory only (the service refuses to start if /tmp is not RAM) and are gone when it stops.
     tmpfs: ["/tmp:size=1g,mode=1777"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    ulimits: { core: 0 }  # no core dumps: they could hold decrypted keys or audio
     mem_limit: 3g
     memswap_limit: 3g  # no swapping of audio or embeddings to disk
     cpus: 2
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+  # Encrypted voiceprints only (ciphertext, wrapped keys, consent receipts, audio hashes). Never audio.
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: speaker
+      POSTGRES_DB: speaker
+      POSTGRES_PASSWORD: ${SPEAKER_DB_PASSWORD:-}   # empty: Postgres refuses to start
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  # Development only: in-memory, started in dev mode, bound to this machine.
+  vault:
+    image: hashicorp/vault:1.18.5
+    restart: unless-stopped
+    command: ["server", "-dev"]
+    cap_add: [IPC_LOCK]
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_ROOT_TOKEN:-}
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    ports: ["127.0.0.1:8200:8200"]
+
+secrets:
+  customers:
+    file: ./data/customers.json   # per-customer token hashes and trusted consent issuers (no audio, no secrets of value)
+volumes:
+  pgdata: {}

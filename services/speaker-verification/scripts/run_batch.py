@@ -1,6 +1,9 @@
 """Uploads the calls listed in labels.csv, waits for the report and saves it.
 
-    API_TOKEN=... python scripts/run_batch.py data/labels.csv --delete
+    API_TOKEN=... python scripts/run_batch.py data/labels.csv --consents data/consents.json --delete
+
+consents.json: { "staff_01": "<consent receipt>", ... }, one receipt per staff_id (see make_consent.py).
+Every speaker needs valid consent, or nothing is processed.
 
 file_path in labels.csv is relative to the folder of labels.csv. The files are uploaded under
 their call_id, so original file names (which may hold names or numbers) are not sent.
@@ -22,6 +25,7 @@ SERVICE = Path(__file__).resolve().parent.parent
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("labels", type=Path)
+    ap.add_argument("--consents", type=Path, help="default: consents.json next to labels.csv")
     ap.add_argument("--url", default=DEFAULT_URL)
     ap.add_argument("--out", type=Path, default=SERVICE / "data" / "reports")
     ap.add_argument("--delete", action="store_true", help="delete everything on the server after saving the report")
@@ -44,6 +48,10 @@ def main() -> None:
     writer = csv.DictWriter(text, fieldnames=list(rows[0]), extrasaction="ignore")
     writer.writeheader()
     writer.writerows(rows)
+    consents = args.consents or args.labels.parent / "consents.json"
+    if not consents.is_file():
+        raise SystemExit(f"consent receipts not found: {consents} (one receipt per staff_id, see scripts/make_consent.py)")
+    parts.insert(0, ("consents", "consents.json", consents.read_bytes()))
     parts.insert(0, ("labels", "labels.csv", text.getvalue().encode("utf-8")))
 
     body, content_type = multipart(parts)

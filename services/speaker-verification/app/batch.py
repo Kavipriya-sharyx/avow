@@ -1,7 +1,8 @@
 """labels.csv parsing and the background batch job.
 
-One job runs at a time. Its audio lives in a temporary folder that is removed when the job ends;
-embeddings are local variables of the job; only the report (scores) is kept, in memory.
+One job runs at a time. The uploaded audio is held in memory only and dropped call by call as it
+is processed; embeddings are local variables of the job; only the report (scores) is kept, in
+memory. Nothing is written to disk.
 """
 
 from __future__ import annotations
@@ -11,11 +12,10 @@ import io
 import logging
 import re
 import secrets
-import shutil
 import threading
 import time
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Callable, Dict, List, Optional
 
 from . import audio, report, scoring
@@ -81,11 +81,11 @@ def parse_labels(text: str) -> List[Label]:
     return labels
 
 
-def speech_for_call(path: Path, label: Label, settings: Settings, diarizer) -> tuple:
+def speech_for_call(data: bytes, label: Label, settings: Settings, diarizer) -> tuple:
     """(speech, note). A mono call without a time window may hold both speakers, so it is skipped."""
-    data, rate = audio.read_audio(path, settings.max_audio_seconds)
-    mono = data.shape[1] == 1
-    wav = audio.resample(audio.select_channel(data, label.channel), rate)
+    samples, rate = audio.read_audio(data, settings.max_audio_seconds)
+    mono = samples.shape[1] == 1
+    wav = audio.resample(audio.select_channel(samples, label.channel), rate)
     note = ""
     if mono and label.start is None and label.end is None:
         if not settings.allow_mono_whole_file:
@@ -104,8 +104,9 @@ def speech_for_call(path: Path, label: Label, settings: Settings, diarizer) -> t
 @dataclass
 class Job:
     id: str
-    folder: Path
+    customer_id: str
     total: int
+    files: Dict[str, bytes]
     status: str = "running"  # running | done | failed
     processed: int = 0
     result: Optional[dict] = None
@@ -125,24 +126,24 @@ class Jobs:
     def busy(self) -> bool:
         return any(j.status == "running" for j in self.jobs.values())
 
-    def start(self, labels: List[Label], files: Dict[str, Path], folder: Path) -> Job:
-        """files maps a label's file name to the stored upload. The job owns (and removes) folder."""
+    def start(self, customer_id: str, labels: List[Label], files: Dict[str, bytes]) -> Job:
+        """files maps a label's file name to the uploaded bytes. The job owns (and drops) them."""
         with self.lock:
             if self.busy():
                 raise ServiceError(409, "busy", "a batch job is already running")
-            job = Job(secrets.token_urlsafe(12), folder, len(labels))
+            job = Job(secrets.token_urlsafe(12), customer_id, len(labels), files)
             self.jobs[job.id] = job
-        job.thread = threading.Thread(target=self._run, args=(job, labels, files), daemon=True)
+        job.thread = threading.Thread(target=self._run, args=(job, labels), daemon=True)
         job.thread.start()
         return job
 
-    def get(self, job_id: str) -> Job:
+    def get(self, job_id: str, customer_id: str) -> Job:
         job = self.jobs.get(job_id)
-        if not job:
+        if not job or job.customer_id != customer_id:
             raise ServiceError(404, "not_found", "no such job (it may have been deleted or the service restarted)")
         return job
 
-    def _run(self, job: Job, labels: List[Label], files: Dict[str, Path]) -> None:
+    def _run(self, job: Job, labels: List[Label]) -> None:
         began = time.monotonic()
         embeddings: Dict = {}
         calls, skipped = [], []
@@ -152,9 +153,9 @@ class Jobs:
                 if job.cancel.is_set():
                     return
                 t = time.monotonic()
-                path = files[label.file_name]
+                data = job.files.pop(label.file_name)
                 try:
-                    wav, note = speech_for_call(path, label, self.settings, diarizer)
+                    wav, note = speech_for_call(data, label, self.settings, diarizer)
                     embeddings[label.call_id] = embedder.embed(wav)
                     calls.append({"call_id": label.call_id, "staff_id": label.staff_id, "speech_seconds": round(len(wav) / audio.SAMPLE_RATE, 2), "note": note})
                     outcome = "ok"
@@ -165,7 +166,7 @@ class Jobs:
                     skipped.append({"call_id": label.call_id, "reason": "processing_error", "detail": type(e).__name__})
                     outcome = f"processing_error {type(e).__name__}"
                 finally:
-                    path.unlink(missing_ok=True)
+                    del data
                 job.processed += 1
                 log.info("job=%s call=%s result=%s ms=%d", job.id, label.call_id, outcome, (time.monotonic() - t) * 1000)
             staff = {x.call_id: x.staff_id for x in labels}
@@ -178,16 +179,18 @@ class Jobs:
             log.error("job=%s failed %s", job.id, type(e).__name__)
         finally:
             embeddings.clear()
-            shutil.rmtree(job.folder, ignore_errors=True)
+            job.files.clear()
             log.info("job=%s status=%s ms=%d", job.id, "cancelled" if job.cancel.is_set() else job.status, (time.monotonic() - began) * 1000)
 
-    def delete_all(self, timeout: float = 60.0) -> int:
-        """Stops running jobs, waits for them, and forgets every report."""
+    def delete_all(self, customer_id: Optional[str] = None, timeout: float = 60.0) -> int:
+        """Stops jobs (one customer's, or all of them for None), waits for them, forgets their reports."""
         with self.lock:
-            jobs, self.jobs = list(self.jobs.values()), {}
-        for job in jobs:
+            picked = [j for j in self.jobs.values() if customer_id is None or j.customer_id == customer_id]
+            for j in picked:
+                del self.jobs[j.id]
+        for job in picked:
             job.cancel.set()
-        for job in jobs:
+        for job in picked:
             if job.thread:
                 job.thread.join(timeout)
                 if job.thread.is_alive():
@@ -195,5 +198,5 @@ class Jobs:
                         self.jobs[job.id] = job  # still holds audio: keep it visible
                     raise ServiceError(503, "still_running", "a job did not stop in time, try again")
             job.result = job.histogram = None
-            shutil.rmtree(job.folder, ignore_errors=True)
-        return len(jobs)
+            job.files.clear()
+        return len(picked)

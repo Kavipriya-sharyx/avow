@@ -1,13 +1,16 @@
 """Audio preprocessing: pick the staff speaker's audio, 16 kHz mono, silence removed.
 
-Nothing here writes to disk or logs anything about the audio itself.
+Everything works on bytes in memory. Nothing here opens a file, writes to disk, or logs anything
+about the audio itself.
 """
 
 from __future__ import annotations
 
+import hashlib
+import io
+from dataclasses import dataclass
 from math import gcd
-from pathlib import Path
-from typing import Optional, Tuple, Union
+from typing import Optional, Tuple
 
 import numpy as np
 import soundfile as sf
@@ -19,35 +22,45 @@ SAMPLE_RATE = 16_000
 FRAME = int(0.030 * SAMPLE_RATE)
 
 
-def read_audio(path: Union[str, Path], max_seconds: float) -> Tuple[np.ndarray, int]:
+@dataclass(frozen=True)
+class Prepared:
+    """The speech to embed, plus the non-sensitive facts about the recording."""
+
+    speech: np.ndarray
+    sha256: str          # of the uploaded bytes, for later disputes: the audio itself is not kept
+    duration: float      # seconds in the file
+    sample_rate: int     # of the file
+    speech_seconds: float
+
+
+def read_audio(data: bytes, max_seconds: float) -> Tuple[np.ndarray, int]:
     """Returns (samples x channels, sample_rate). The length is checked before decoding."""
     try:
-        info = sf.info(str(path))
+        info = sf.info(io.BytesIO(data))
         if info.duration > max_seconds:
             raise ServiceError(413, "audio_too_long", f"audio is longer than {max_seconds:.0f} seconds")
-        data, rate = sf.read(str(path), dtype="float32", always_2d=True)
+        samples, rate = sf.read(io.BytesIO(data), dtype="float32", always_2d=True)
     except ServiceError:
         raise
     except Exception:
-        # The library's message can contain the file path, so it is not passed on.
         raise ServiceError(422, "bad_audio", "could not decode the file (use WAV, FLAC, OGG or MP3)") from None
-    if data.shape[0] == 0:
+    if samples.shape[0] == 0:
         raise ServiceError(422, "bad_audio", "the file has no audio")
-    return data, rate
+    return samples, rate
 
 
-def select_channel(data: np.ndarray, channel: Optional[int]) -> np.ndarray:
+def select_channel(samples: np.ndarray, channel: Optional[int]) -> np.ndarray:
     """A file with several channels needs an explicit channel number. It is never guessed."""
-    channels = data.shape[1]
+    channels = samples.shape[1]
     if channels == 1:
         if channel not in (None, 0):
             raise ServiceError(422, "bad_channel", f"the file is mono but channel {channel} was asked for")
-        return data[:, 0]
+        return samples[:, 0]
     if channel is None:
         raise ServiceError(422, "channel_required", f"the file has {channels} channels: say which one is the staff member (staff_channel, 0 = left)")
     if not 0 <= channel < channels:
         raise ServiceError(422, "bad_channel", f"channel must be between 0 and {channels - 1}")
-    return data[:, channel]
+    return samples[:, channel]
 
 
 def resample(wav: np.ndarray, rate: int) -> np.ndarray:
@@ -90,16 +103,17 @@ def require_speech(wav: np.ndarray, min_seconds: float) -> np.ndarray:
     return wav
 
 
-def load_speech(
-    path: Union[str, Path],
+def prepare(
+    data: bytes,
     *,
     channel: Optional[int] = None,
     start: Optional[float] = None,
     end: Optional[float] = None,
     min_speech_seconds: float = 3.0,
     max_seconds: float = 1200.0,
-) -> np.ndarray:
-    """File -> the chosen speaker's speech as 16 kHz mono float32."""
-    data, rate = read_audio(path, max_seconds)
-    wav = resample(select_channel(data, channel), rate)
-    return require_speech(trim_silence(cut_segment(wav, start, end)), min_speech_seconds)
+) -> Prepared:
+    """Uploaded bytes -> the chosen speaker's speech as 16 kHz mono float32."""
+    samples, rate = read_audio(data, max_seconds)
+    wav = resample(select_channel(samples, channel), rate)
+    speech = require_speech(trim_silence(cut_segment(wav, start, end)), min_speech_seconds)
+    return Prepared(speech, "sha256:" + hashlib.sha256(data).hexdigest(), samples.shape[0] / rate, rate, len(speech) / SAMPLE_RATE)
