@@ -16,9 +16,11 @@ and never put the root token in the service's environment.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -37,17 +39,21 @@ path "transit/keys/customer-*"               { capabilities = ["update", "delete
 def vault(addr: str, token: str, method: str, path: str, body=None, allow=()):
     req = urllib.request.Request(f"{addr}/v1/{path}", method=method, headers={"X-Vault-Token": token, "Content-Type": "application/json"},
                                  data=None if body is None else json.dumps(body).encode())
-    try:
-        with urllib.request.urlopen(req, timeout=10) as res:
-            raw = res.read()
-            return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as e:
-        text = e.read().decode(errors="replace")
-        if any(a in text for a in allow):
-            return {}
-        sys.exit(f"Vault {method} {path} failed: {e.code} {text[:300]}")
-    except urllib.error.URLError as e:
-        sys.exit(f"cannot reach Vault at {addr}: {e.reason}")
+    # A container that has just started may accept the connection and drop it: wait up to ~30 s.
+    for attempt in range(15):
+        try:
+            with urllib.request.urlopen(req, timeout=10) as res:
+                raw = res.read()
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as e:
+            text = e.read().decode(errors="replace")
+            if any(a in text for a in allow):
+                return {}
+            sys.exit(f"Vault {method} {path} failed: {e.code} {text[:300]}")
+        except (urllib.error.URLError, ConnectionError, http.client.HTTPException) as e:
+            if attempt == 14:
+                sys.exit(f"cannot reach Vault at {addr}: {getattr(e, 'reason', e)}")
+            time.sleep(2)
 
 
 def main() -> None:
