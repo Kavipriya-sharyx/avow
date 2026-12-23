@@ -1,2 +1,0 @@
-# False positive: API_TOKEN_SHA256 was empty and the scanner read the next line as its value.
-ede54157960d4b347bc2e15161607cccc5f8c640:services/speaker-verification/.env.example:generic-api-key:3
