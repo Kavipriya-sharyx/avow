@@ -8,7 +8,7 @@ import pytest
 from app import audio, crypto
 from app.errors import ServiceError
 from app.vault import key_name
-from conftest import AUTH_ADMIN, AUTH_B
+from conftest import AUTH_ADMIN, AUTH_B, answer_challenge
 from synth import HIGH, LOW, FakeEmbedder, voice, wav_bytes
 
 
@@ -20,7 +20,8 @@ def enroll(client, mint, data=None, speaker="staff_01", headers=None, **extra):
 
 
 def verify(client, mint, data, speaker="staff_01", headers=None):
-    return client.post("/api/v1/verify", headers=headers or {}, files={"file": ("v.wav", data)}, data={"speaker_id": speaker, "consent": mint(speaker)})
+    return client.post("/api/v1/verify", headers=headers or {}, files={"file": ("v.wav", data)},
+                       data={"speaker_id": speaker, "consent": mint(speaker), "challenge_id": answer_challenge(client, mint, speaker, headers)})
 
 
 def test_enroll_then_verify_without_any_stored_audio(client, mint, db):
@@ -172,7 +173,8 @@ def test_logs_hold_no_audio_embedding_or_consent(client, mint, caplog):
     try:
         with caplog.at_level(logging.DEBUG):
             client.post("/api/v1/enroll", files={"file": ("secret-name.wav", data)}, data={"speaker_id": "staff_01", "consent": receipt})
-            client.post("/api/v1/verify", files={"file": ("secret-name.wav", data)}, data={"speaker_id": "staff_01", "consent": receipt})
+            client.post("/api/v1/verify", files={"file": ("secret-name.wav", data)},
+                        data={"speaker_id": "staff_01", "consent": receipt, "challenge_id": answer_challenge(client, mint)})
     finally:
         log.propagate = False
     text = caplog.text

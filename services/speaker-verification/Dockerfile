@@ -9,16 +9,16 @@ RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu -c constr
       torch==2.5.1+cpu torchaudio==2.5.1+cpu \
  && pip install --extra-index-url https://download.pytorch.org/whl/cpu -c constraints.txt -r requirements.txt
 
-# The model is part of the image; nothing is downloaded at run time.
+# The models are part of the image; nothing is downloaded at run time.
 COPY scripts/download_model.py /tmp/download_model.py
-RUN HF_HOME=/tmp/hf python /tmp/download_model.py /opt/model \
- && rm -rf /tmp/hf /tmp/download_model.py /opt/model/.cache \
- && chmod -R a+rX /opt/model
+RUN HF_HOME=/tmp/hf python /tmp/download_model.py /opt/model /opt/asr \
+ && rm -rf /tmp/hf /tmp/download_model.py /opt/model/.cache /opt/asr/.cache \
+ && chmod -R a+rX /opt/model /opt/asr
 
 COPY app app
 RUN useradd --system --uid 10001 --no-create-home app
 USER app
-ENV MODEL_DIR=/opt/model HF_HUB_OFFLINE=1 HF_HOME=/tmp/hf MPLCONFIGDIR=/tmp/matplotlib OMP_NUM_THREADS=2
+ENV MODEL_DIR=/opt/model ASR_MODEL_DIR=/opt/asr HF_HUB_OFFLINE=1 HF_HOME=/tmp/hf MPLCONFIGDIR=/tmp/matplotlib OMP_NUM_THREADS=2
 # OMP_NUM_THREADS matches the CPU limit in docker-compose.yml: more threads than CPUs is much slower.
 EXPOSE 8791
 HEALTHCHECK --start-period=60s CMD python -c "import json,sys,urllib.request as u; sys.exit(0 if json.load(u.urlopen('http://127.0.0.1:8791/health', timeout=5))['model_loaded'] else 1)"

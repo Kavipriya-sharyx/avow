@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from conftest import AUTH_A
+from conftest import AUTH_A, answer_challenge
 from synth import HIGH, LOW, voice, wav_bytes
 
 SPEAKER = "staff_01"
@@ -18,7 +18,7 @@ def enroll(client, mint, pitch=LOW):
 
 def verify(client, mint, pitch=LOW):
     return client.post("/api/v1/verify", files={"file": ("v.wav", wav_bytes(voice(pitch, 5, seed=9)))},
-                       data={"speaker_id": SPEAKER, "consent": mint(SPEAKER)})
+                       data={"speaker_id": SPEAKER, "consent": mint(SPEAKER), "challenge_id": answer_challenge(client, mint, SPEAKER)})
 
 
 def test_match(client, mint, db):
@@ -47,10 +47,11 @@ def test_no_enrolment(client, mint, db, transit):
 
 
 @pytest.mark.parametrize("score, same", [(0.6001, True), (0.6, True), (0.5999, False)])
-def test_the_set_threshold_decides_and_is_inclusive(make_app, mint, monkeypatch, score, same):
+def test_the_set_threshold_decides_and_is_inclusive(make_app, asr, mint, monkeypatch, score, same):
     monkeypatch.setattr("app.main.cosine", lambda stored, fresh: score)
     with TestClient(make_app(threshold=0.6)) as c:
         c.headers.update(AUTH_A)
+        c.asr = asr
         enroll(c, mint)
         body = verify(c, mint).json()
     assert body["same_speaker"] is same and body["threshold"] == 0.6 and body["score"] == score

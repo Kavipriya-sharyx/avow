@@ -20,13 +20,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from starlette.exceptions import HTTPException
 
-from . import __version__, audio, batch, consent as consent_mod, crypto, ramguard, report, store as store_mod, vault
+from . import __version__, audio, batch, challenge, consent as consent_mod, crypto, ramguard, report, store as store_mod, vault
+from .asr import Transcriber, WhisperTranscriber
 from .auth import Gate, Principal
 from .config import Settings
 from .customers import CUSTOMER_ID, Customer, Customers
 from .errors import ServiceError
 from .model import Embedder, cosine
-from .store import Store, VerificationRecord, VoiceprintRecord
+from .store import ChallengeRecord, Store, VerificationRecord, VoiceprintRecord
 from .vault import Transit, key_name
 
 log = logging.getLogger("speaker")
@@ -54,17 +55,23 @@ def create_app(
     transit: Optional[Transit] = None,
     store: Optional[Store] = None,
     shredder: Optional[Transit] = None,
+    transcriber: Optional[Transcriber] = None,
 ) -> FastAPI:
     _setup_logging()
     settings = settings or Settings.from_env()
     if customers is None:
         customers = Customers.from_file(settings.customers_file) if settings.customers_file else Customers({})
-    state = {"embedder": embedder, "diarizer": diarizer, "transit": transit, "store": store, "shredder": shredder}
+    state = {"embedder": embedder, "diarizer": diarizer, "transit": transit, "store": store, "shredder": shredder, "asr": transcriber}
 
     def get_embedder() -> Embedder:
         if state["embedder"] is None:
             raise ServiceError(503, "model_not_loaded", "the speaker model is not loaded")
         return state["embedder"]
+
+    def get_transcriber() -> Transcriber:
+        if state["asr"] is None:
+            raise ServiceError(503, "asr_unavailable", "the speech recognition model is not loaded")
+        return state["asr"]
 
     def get_transit() -> Transit:
         if state["transit"] is None:
@@ -125,6 +132,11 @@ def create_app(
                 log.info("model loaded ms=%d", (time.monotonic() - t) * 1000)
             except Exception as e:
                 log.error("model failed to load: %s", type(e).__name__)
+        if state["asr"] is None:
+            try:
+                state["asr"] = WhisperTranscriber(settings.asr_model_dir)
+            except Exception as e:
+                log.error("speech recognition failed to load: %s", type(e).__name__)
         if state["transit"] is None:
             state["transit"] = vault.from_settings(settings)
         if state["shredder"] is None:
@@ -203,12 +215,33 @@ def create_app(
         ))
         return {"voiceprint_id": record_id, "speaker_id": speaker, "speech_seconds": round(prepared.speech_seconds, 2), "consent_id": receipt.jti, "model_revision": settings.model_revision}
 
+    def enrolled(db: Store, customer: Customer, speaker: str) -> VoiceprintRecord:
+        record = db.get(customer.id, speaker)
+        if record is None:
+            raise ServiceError(404, "not_enrolled", "this speaker has no stored voiceprint")
+        if record.model_revision != settings.model_revision:
+            raise ServiceError(409, "model_changed", "the voiceprint was made with another model version: enrol the speaker again")
+        return record
+
+    @app.post("/api/v1/challenge", status_code=201)
+    def new_challenge(request: Request, speaker_id: str = Form(...), consent: str = Form("")):
+        customer = customer_of(request)
+        speaker = speaker_ref(speaker_id)
+        check_consent(customer, consent, speaker)
+        db = get_store()
+        enrolled(db, customer, speaker)
+        at = time.time()
+        record = ChallengeRecord(uuid.uuid4().hex, customer.id, speaker, challenge.new_digits(), at, at + settings.challenge_ttl_seconds)
+        db.add_challenge(record, settings.challenge_limit, settings.challenge_window_seconds)
+        return {"challenge_id": record.id, "digits": record.digits, "expires_at": int(record.expires_at), "expires_in": settings.challenge_ttl_seconds}
+
     @app.post("/api/v1/verify")
     def verify_speaker(
         request: Request,
         file: UploadFile = File(...),
         speaker_id: str = Form(...),
         consent: str = Form(""),
+        challenge_id: str = Form(""),
         staff_channel: Optional[int] = Form(None),
         staff_start: Optional[float] = Form(None),
         staff_end: Optional[float] = Form(None),
@@ -216,17 +249,28 @@ def create_app(
         customer = customer_of(request)
         speaker = speaker_ref(speaker_id)
         receipt = check_consent(customer, consent, speaker)
-        model, transit, db = get_embedder(), get_transit(), get_store()
-        record = db.get(customer.id, speaker)
-        if record is None:
-            raise ServiceError(404, "not_enrolled", "this speaker has no stored voiceprint")
-        if record.model_revision != settings.model_revision:
-            raise ServiceError(409, "model_changed", "the voiceprint was made with another model version: enrol the speaker again")
+        model, asr, transit, db = get_embedder(), get_transcriber(), get_transit(), get_store()
+        record = enrolled(db, customer, speaker)
+        if not challenge_id:
+            raise ServiceError(422, "challenge_required", "get a challenge from POST /api/v1/challenge and send its challenge_id")
+        # Used up here, before the audio is looked at: one challenge, one attempt, whatever happens next.
+        expected = db.use_challenge(challenge_id, customer.id, speaker, time.time())
         transit.check(key_name(customer.id))
         prepared = audio.prepare(
             read_upload(file), channel=staff_channel, start=staff_start, end=staff_end,
             min_speech_seconds=settings.min_speech_seconds, max_seconds=settings.max_audio_seconds,
         )
+        if len(prepared.window) > settings.challenge_max_audio_seconds * audio.SAMPLE_RATE:
+            raise ServiceError(413, "audio_too_long", f"a challenge recording is at most {settings.challenge_max_audio_seconds:g} seconds")
+        try:
+            heard = asr.transcribe(prepared.window)
+        except Exception as e:  # only the type: the message could quote the speech
+            log.error("speech recognition failed: %s", type(e).__name__)
+            raise ServiceError(503, "asr_unavailable", "speech recognition failed: ask for a new challenge and try again") from None
+        said_it = challenge.matches(heard, expected)
+        del heard, expected
+        if not said_it:
+            return {"passed": False, "reason": "challenge_mismatch", "speaker_id": speaker, "advisory": True}
         fresh = model.embed(prepared.speech)
         context = crypto.aad(customer.id, record.id, record.consent_jti, record.model_revision)
         stored = crypto.open_or_503(transit, customer.id, context, crypto.Sealed(record.ciphertext, record.nonce, record.wrapped_key))
@@ -239,7 +283,8 @@ def create_app(
             model_revision=record.model_revision, created_at=store_mod.now(),
         ))
         # Advisory only: a voice match never approves money or any other sensitive action on its own.
-        return {"score": round(score, 6), "same_speaker": same, "threshold": settings.threshold, "speaker_id": speaker,
+        return {"passed": same, "reason": None if same else "speaker_mismatch",
+                "score": round(score, 6), "same_speaker": same, "threshold": settings.threshold, "speaker_id": speaker,
                 "speech_seconds": round(prepared.speech_seconds, 2), "advisory": True}
 
     @app.delete("/api/v1/speakers/{speaker_id}")

@@ -14,7 +14,7 @@ import tempfile
 import numpy as np
 import pytest
 
-from conftest import AUTH_A
+from conftest import AUTH_A, answer_challenge
 from synth import HIGH, LOW, voice, wav_bytes
 
 sys.dont_write_bytecode = True  # a lazy import must not write a .pyc during a recorded request
@@ -46,7 +46,7 @@ def enroll(client, mint, data, speaker="staff_01"):
 
 
 def verify(client, mint, data, speaker="staff_01"):
-    return client.post("/api/v1/verify", files={"file": ("a.wav", data)}, data={"speaker_id": speaker, "consent": mint(speaker)})
+    return client.post("/api/v1/verify", files={"file": ("a.wav", data)}, data={"speaker_id": speaker, "consent": mint(speaker), "challenge_id": answer_challenge(client, mint, speaker)})
 
 
 @pytest.fixture

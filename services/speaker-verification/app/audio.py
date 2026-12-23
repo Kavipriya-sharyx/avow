@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import gcd
 from typing import Optional, Tuple
 
@@ -31,6 +31,7 @@ class Prepared:
     duration: float      # seconds in the file
     sample_rate: int     # of the file
     speech_seconds: float
+    window: np.ndarray = field(default=None, repr=False)  # the same channel and time window, silence kept
 
 
 def read_audio(data: bytes, max_seconds: float) -> Tuple[np.ndarray, int]:
@@ -115,5 +116,6 @@ def prepare(
     """Uploaded bytes -> the chosen speaker's speech as 16 kHz mono float32."""
     samples, rate = read_audio(data, max_seconds)
     wav = resample(select_channel(samples, channel), rate)
-    speech = require_speech(trim_silence(cut_segment(wav, start, end)), min_speech_seconds)
-    return Prepared(speech, "sha256:" + hashlib.sha256(data).hexdigest(), samples.shape[0] / rate, rate, len(speech) / SAMPLE_RATE)
+    window = cut_segment(wav, start, end)
+    speech = require_speech(trim_silence(window), min_speech_seconds)
+    return Prepared(speech, "sha256:" + hashlib.sha256(data).hexdigest(), samples.shape[0] / rate, rate, len(speech) / SAMPLE_RATE, window)

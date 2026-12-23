@@ -61,3 +61,18 @@ class FakeTransit:
         if self.down:
             raise ServiceError(503, "vault_unavailable", "the key service is not reachable")
         return self.keys.pop(key, None) is not None
+
+
+class FakeTranscriber:
+    """Says whatever the test puts in `text`. It is handed the audio only, never the expected digits."""
+
+    def __init__(self):
+        self.text = None
+        self.error = None
+        self.heard: List[int] = []  # number of samples of each recording it was given
+
+    def transcribe(self, wav):
+        self.heard.append(len(wav))
+        if self.error:
+            raise self.error
+        return self.text

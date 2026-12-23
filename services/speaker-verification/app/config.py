@@ -29,6 +29,12 @@ class Settings:
     allow_mono_whole_file: bool = False
     enable_diarization: bool = False
     hf_token: str = ""
+    # Spoken challenge
+    challenge_ttl_seconds: int = 60
+    challenge_limit: int = 5                 # challenges per customer and speaker ...
+    challenge_window_seconds: int = 600      # ... in this many seconds
+    challenge_max_audio_seconds: float = 30.0
+    asr_model_dir: str = "/opt/asr"
     # Consent
     max_consent_days: int = 366
     # Vault Transit (per-customer keys)
@@ -72,6 +78,11 @@ class Settings:
             allow_mono_whole_file=flag("ALLOW_MONO_WHOLE_FILE"),
             enable_diarization=flag("ENABLE_DIARIZATION"),
             hf_token=text("HF_TOKEN"),
+            challenge_ttl_seconds=number("CHALLENGE_TTL_SECONDS", cls.challenge_ttl_seconds, int),
+            challenge_limit=number("CHALLENGE_LIMIT", cls.challenge_limit, int),
+            challenge_window_seconds=number("CHALLENGE_WINDOW_SECONDS", cls.challenge_window_seconds, int),
+            challenge_max_audio_seconds=number("CHALLENGE_MAX_AUDIO_SECONDS", cls.challenge_max_audio_seconds, float),
+            asr_model_dir=text("ASR_MODEL_DIR", cls.asr_model_dir),
             max_consent_days=number("MAX_CONSENT_DAYS", cls.max_consent_days, int),
             vault_addr=text("VAULT_ADDR"),
             vault_token=text("VAULT_TOKEN"),

@@ -9,7 +9,7 @@ from app.config import Settings
 from app.customers import Customers
 from app.main import create_app
 from app.store import MemoryStore
-from fakes import FakeTransit
+from fakes import FakeTranscriber, FakeTransit
 from synth import FakeEmbedder
 
 ISSUER = "avow:voiceops.example:org:voiceops"
@@ -80,15 +80,30 @@ def db():
 
 
 @pytest.fixture
-def make_app(customers, transit, db):
+def asr():
+    return FakeTranscriber()
+
+
+@pytest.fixture
+def make_app(customers, transit, db, asr):
     def build(**settings):
-        return create_app(make_settings(**settings), FakeEmbedder(), customers=customers, transit=transit, store=db, shredder=transit)
+        return create_app(make_settings(**settings), FakeEmbedder(), customers=customers, transit=transit, store=db, shredder=transit, transcriber=asr)
 
     return build
 
 
 @pytest.fixture
-def client(make_app):
+def client(make_app, asr):
     with TestClient(make_app()) as c:
         c.headers.update(AUTH_A)
+        c.asr = asr
         yield c
+
+
+def answer_challenge(client, mint, speaker="staff_01", headers=None):
+    """Asks for a challenge and makes the fake ASR hear its digits. Returns the challenge_id, or "" if none was given."""
+    res = client.post("/api/v1/challenge", headers=headers or {}, data={"speaker_id": speaker, "consent": mint(speaker)})
+    if res.status_code != 201:
+        return ""
+    client.asr.text = "My verification code is " + " ".join(res.json()["digits"])
+    return res.json()["challenge_id"]

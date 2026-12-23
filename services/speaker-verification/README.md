@@ -50,7 +50,7 @@ record that consent was obtained, not the speaker's own signature. To withdraw c
 
 ## Run it (development, from this folder)
 
-Needs Docker and Python 3.9+. Replace the `<...>` values. All secrets stay on your machine (`data/` and `.env` are git-ignored).
+Needs Docker and Python 3.9+. The image holds both models. Replace the `<...>` values. All secrets stay on your machine (`data/` and `.env` are git-ignored).
 
 ```powershell
 # 1. Secrets (PowerShell). Pick random values; use hex so they are URL-safe.
@@ -80,7 +80,9 @@ curl.exe http://127.0.0.1:8791/health
 # 5. Record consent (after the person has agreed), enrol, verify
 $consent = python scripts/make_consent.py mint --signer data/issuer.private.jwk.json --customer cust_acme --subject staff_01 --days 90
 curl.exe -H "Authorization: Bearer $token" -F file=@data/me1.wav -F speaker_id=staff_01 -F "consent=$consent" http://127.0.0.1:8791/api/v1/enroll
-curl.exe -H "Authorization: Bearer $token" -F file=@data/me2.wav -F speaker_id=staff_01 -F "consent=$consent" http://127.0.0.1:8791/api/v1/verify
+$ch = curl.exe -s -H "Authorization: Bearer $token" -F speaker_id=staff_01 -F "consent=$consent" http://127.0.0.1:8791/api/v1/challenge | ConvertFrom-Json
+$ch.digits   # record the speaker saying: "My verification code is <the four digits>" (as data/me2.wav), then within 60 s:
+curl.exe -H "Authorization: Bearer $token" -F file=@data/me2.wav -F speaker_id=staff_01 -F "consent=$consent" -F "challenge_id=$($ch.challenge_id)" http://127.0.0.1:8791/api/v1/verify
 ```
 
 On macOS or Linux use `export` instead of `$env:` and `sha256sum` instead of the Python one-liner.
@@ -97,7 +99,8 @@ admin token (shredding). Errors are `{"error": "...", "detail": "..."}`. Respons
 |---|---|---|
 | `GET /health` | anyone | `{ok, version, time, model_loaded}` |
 | `POST /api/v1/enroll` | customer | form: `file`, `speaker_id`, `consent`, optional `staff_channel`, `staff_start`, `staff_end` → stores an encrypted voiceprint (201) |
-| `POST /api/v1/verify` | customer | same form → `{score, same_speaker, threshold, advisory: true}` against the stored voiceprint |
+| `POST /api/v1/challenge` | customer | form: `speaker_id`, `consent` → `{challenge_id, digits, expires_at, expires_in}` (201) |
+| `POST /api/v1/verify` | customer | enrol form + **`challenge_id`** → `{passed, reason, score, same_speaker, threshold, advisory: true}`; see below |
 | `POST /api/v1/compare` | customer | form: `file_a`, `file_b`, `speaker_a`, `speaker_b`, `consent_a`, `consent_b` (+ optional channel/start/end per file) → score; nothing stored |
 | `POST /api/v1/batch-report` | customer | form: `labels` (CSV), `consents` (JSON `{staff_id: receipt}`), `files` → job id (202). Every speaker needs valid consent or nothing runs |
 | `GET /api/v1/batch-report/{id}` | customer | `?format=json` (default), `markdown`, `histogram` |
@@ -108,15 +111,45 @@ admin token (shredding). Errors are `{"error": "...", "detail": "..."}`. Respons
 A match is advisory only: **voice alone never approves money or any sensitive action.**
 There is no endpoint that returns an embedding.
 
+## Spoken challenge
+
+`/verify` only passes if the recording says the four digits of a fresh challenge **and** the voice matches.
+The speaker says a sentence around the digits, in English or Tamil, for example
+"My verification code is 8 3 1 5" or "என் சரிபார்ப்பு எண் எட்டு மூணு ஒண்ணு அஞ்சு". At least 3 seconds of speech
+is still needed, so a short sentence said quickly can be refused with `insufficient_speech`.
+
+- A challenge belongs to one customer and speaker, lasts `CHALLENGE_TTL_SECONDS` (60) and works **once**: the first
+  `/verify` with it uses it up, whether that passes, fails or ends in an audio or service error.
+- A speaker gets at most `CHALLENGE_LIMIT` (5) challenges per `CHALLENGE_WINDOW_SECONDS` (600); more is **429**
+  `too_many_challenges`.
+- Speech recognition is a local faster-whisper `small` model. It is never told the expected digits. It hears the chosen
+  channel and time window, at most `CHALLENGE_MAX_AUDIO_SECONDS` (30).
+- Digit words and numerals count and other words are ignored. Exactly the four digits must be said; "twenty",
+  "double", "hundred" and the like fail, as does speech the model is unsure of.
+
+| Outcome | Response |
+|---|---|
+| Passed | 200 `passed: true`, `reason: null` |
+| Wrong or unclear digits | 200 `passed: false`, `reason: challenge_mismatch` (no voice score) |
+| Right digits, other voice | 200 `passed: false`, `reason: speaker_mismatch` |
+| Challenge expired, used, or not this customer's and speaker's | 410 `challenge_expired`, 409 `challenge_used`, 404 `challenge_not_found` |
+| No `challenge_id` | 422 `challenge_required` |
+| Speech recognition unavailable or failing | 503 `asr_unavailable` |
+
+The challenge stops an old recording from being replayed. It does **not** stop a cloned voice that can say any
+digits on demand, or a recording spliced together from single digits.
+
 ## What is kept, and where
 
 | Data | Where | Gone when |
 |---|---|---|
 | Uploaded audio | memory only | the request ends (a >1 MiB upload may sit in the multipart spool in `/tmp`, which must be a tmpfs: the service refuses to start otherwise) |
 | Embeddings (plain) | memory only | right after use |
+| Transcript | memory only | right after the digits are compared |
 | Data keys (plain) | memory only, milliseconds | overwritten right after use (best effort in Python; no swap, no core dumps) |
 | **Voiceprint**: ciphertext, nonce, wrapped data key, customer, consent receipt (id, hash, JWS), audio SHA-256, durations, sample rate, model revision | Postgres `voiceprints` | speaker or customer deleted; customer key shredded |
 | Verification log: score, threshold, audio SHA-256, consent id, time | Postgres `verifications` | speaker or customer deleted |
+| Challenge: id, customer, speaker, times, and the digits until it is used | Postgres `challenges` | digits erased on use; rows removed after an hour (at the next challenge request) or with the speaker or customer |
 | Batch reports (scores, call and staff ids) | memory only | `DELETE /api/v1/data`, or restart |
 | Logs | routes, status, customer id, job and call ids, timings | log rotation (3 × 10 MB). Never audio, embeddings, file names or receipts |
 
@@ -153,7 +186,8 @@ Audio over 30 s is embedded in windows and averaged.
 
 `CUSTOMERS_FILE`, `ADMIN_TOKEN_SHA256`, `VAULT_ADDR`, `VAULT_TOKEN` or `VAULT_ROLE_ID` + `VAULT_SECRET_ID`,
 `VAULT_SHRED_TOKEN`, `VAULT_TRANSIT_MOUNT` (transit), `DATABASE_URL`, `SAME_SPEAKER_THRESHOLD` (0.25),
-`MAX_CONSENT_DAYS` (366), `MIN_SPEECH_SECONDS` (3), `MAX_AUDIO_SECONDS` (1200), `MAX_FILE_MB` (60),
+`MAX_CONSENT_DAYS` (366), `CHALLENGE_TTL_SECONDS` (60), `CHALLENGE_LIMIT` (5), `CHALLENGE_WINDOW_SECONDS` (600),
+`CHALLENGE_MAX_AUDIO_SECONDS` (30), `ASR_MODEL_DIR`, `MIN_SPEECH_SECONDS` (3), `MAX_AUDIO_SECONDS` (1200), `MAX_FILE_MB` (60),
 `MAX_REQUEST_MB` (300), `MAX_BATCH_FILES` (100), `ALLOW_MONO_WHOLE_FILE`, `MODEL_DIR`,
 `ENABLE_DIARIZATION`, `HF_TOKEN`. See `.env.example` and `docker-compose.yml`.
 `ALLOW_DISK_TEMP=true` turns off the RAM-only startup check. Never set it outside a throwaway test.
@@ -177,6 +211,13 @@ With the compose stack running, `RUN_INTEGRATION=1` adds tests against the real 
 
 ```powershell
 docker run --rm -e RUN_REAL_MODEL=1 -v "${PWD}\tests:/srv/tests:ro" -v "${PWD}\pytest.ini:/srv/pytest.ini:ro" --user root avow-speaker-verification sh -c "pip install -q pytest==8.3.4 httpx==0.28.1 && python -m pytest -q"
+```
+
+The spoken-challenge tests use a fake recogniser. `tests/test_real_speech.py` uses real recordings and both real
+models: put `8315.wav` (English) and `8315_ta.wav` (Tamil) in `data/challenge/`, then
+
+```powershell
+docker run --rm -e RUN_REAL_SPEECH=1 -e REAL_SPEECH_DIR=/speech -v "${PWD}\data\challenge:/speech:ro" -v "${PWD}\tests:/srv/tests:ro" -v "${PWD}\pytest.ini:/srv/pytest.ini:ro" --user root avow-speaker-verification sh -c "pip install -q pytest==8.3.4 httpx==0.28.1 && python -m pytest -v tests/test_real_speech.py"
 ```
 
 ## Diarization (optional)

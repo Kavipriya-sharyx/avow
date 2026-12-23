@@ -5,3 +5,9 @@ torchaudio==2.5.1
 speechbrain==1.0.3
 # speechbrain 1.0.3 uses an argument that huggingface_hub 1.0 removed.
 huggingface_hub==0.26.5
+# Speech recognition for the spoken challenge (CPU).
+faster-whisper==1.1.1
+ctranslate2==4.5.0
+tokenizers==0.21.0
+onnxruntime==1.20.1
+av==14.0.1
