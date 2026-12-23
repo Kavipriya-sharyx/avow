@@ -76,3 +76,66 @@ def test_valid_consent_is_accepted_and_saved_with_the_record(client, db, mint):
     from avow import hash as avow_hash
 
     assert record.consent_sha256 == avow_hash(receipt)
+
+
+# ---- A withdrawn consent is refused on every route, not only on enroll ---------------------------------------------------
+
+class Spy(FakeEmbedder):
+    """Counts how many times audio reached the model."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def embed(self, wav):
+        self.calls += 1
+        return super().embed(wav)
+
+
+def app_with_withdrawn(issuer_key, transit, db, spy, *receipts):
+    from avow import public_jwk_of
+
+    customers = Customers.from_dict({"cust_a": {
+        "token_sha256": sha256(TOKEN_A),
+        "consent_issuers": {ISSUER: {"keys": [public_jwk_of(issuer_key["public_jwk"])]}},
+        "revoked_consents": [decode(r)["payload"]["jti"] for r in receipts],
+    }})
+    return TestClient(create_app(make_settings(), spy, customers=customers, transit=transit, store=db))
+
+
+def test_withdrawn_consent_is_refused_on_verify(client, issuer_key, transit, db, mint):
+    receipt = mint("staff_01")
+    assert enroll(client, receipt).status_code == 201
+    calls_after_enrol, spy = list(transit.calls), Spy()
+    with app_with_withdrawn(issuer_key, transit, db, spy, receipt) as c:
+        res = c.post("/api/v1/verify", headers=AUTH_A, files={"file": ("a.wav", wav_bytes(voice(LOW, 4)))},
+                     data={"speaker_id": "staff_01", "consent": receipt})
+    assert res.status_code == 403 and res.json()["error"] == "consent_revoked" and res.json()["detail"]
+    assert spy.calls == 0 and transit.calls == calls_after_enrol   # the audio was not used and Vault was not asked
+    assert db.logs == []                                            # no verification was recorded
+
+
+def test_withdrawn_consent_is_refused_on_compare(issuer_key, transit, db, mint):
+    ok, withdrawn, spy = mint("staff_01"), mint("staff_02"), Spy()
+    with app_with_withdrawn(issuer_key, transit, db, spy, withdrawn) as c:
+        res = c.post("/api/v1/compare", headers=AUTH_A,
+                     files={"file_a": ("a.wav", wav_bytes(voice(LOW, 4))), "file_b": ("b.wav", wav_bytes(voice(LOW, 4, seed=2)))},
+                     data={"speaker_a": "staff_01", "speaker_b": "staff_02", "consent_a": ok, "consent_b": withdrawn})
+    assert res.status_code == 403 and res.json()["error"] == "consent_revoked" and res.json()["detail"]
+    assert spy.calls == 0
+
+
+def test_withdrawn_consent_is_refused_on_batch_report(issuer_key, transit, db, mint):
+    import json
+
+    ok, withdrawn, spy = mint("staff_01"), mint("staff_02"), Spy()
+    labels = "call_id,file_path,staff_id\nc1,c1.wav,staff_01\nc2,c2.wav,staff_02\n"
+    with app_with_withdrawn(issuer_key, transit, db, spy, withdrawn) as c:
+        res = c.post("/api/v1/batch-report", headers=AUTH_A, data={}, files=[
+            ("labels", ("labels.csv", labels.encode())),
+            ("consents", ("consents.json", json.dumps({"staff_01": ok, "staff_02": withdrawn}).encode())),
+            ("files", ("c1.wav", wav_bytes(voice(LOW, 4)))), ("files", ("c2.wav", wav_bytes(voice(LOW, 4, seed=2)))),
+        ])
+        jobs = c.delete("/api/v1/data", headers=AUTH_A).json()["jobs_deleted"]
+    assert res.status_code == 403 and res.json()["error"] == "consent_invalid"
+    assert "staff_02: consent_revoked" in res.json()["detail"] and "staff_01" not in res.json()["detail"]
+    assert spy.calls == 0 and jobs == 0                             # nothing was processed and no job was started

@@ -53,7 +53,7 @@ def test_real_vault_round_trip_and_isolation(admin, cust):
     assert np.array_equal(crypto.open_(service, cust, ctx, sealed), vec)
     with pytest.raises(ServiceError) as e:                       # another customer's key cannot unwrap it
         crypto.open_(service, other, ctx, sealed)
-    assert e.value.code == "decryption_failed"
+    assert e.value.status == 403 and e.value.code == "decryption_failed"
     with pytest.raises(ServiceError) as e:                       # the everyday token cannot delete keys
         service.delete_key(key_name(cust))
     assert e.value.code == "vault_unavailable"

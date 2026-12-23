@@ -201,3 +201,14 @@ def test_key_rotation_rewraps_without_breaking_verification(client, mint, db, tr
     assert rewrap_customer(transit, db, "cust_a") == 1
     assert db.get("cust_a", "staff_01").wrapped_key != before
     assert verify(client, mint, wav_bytes(voice(LOW, 4, seed=3))).json()["same_speaker"] is True
+
+
+def test_a_voiceprint_locked_by_another_customers_key_is_a_403_with_error_and_detail(client, mint, db, transit):
+    assert enroll(client, mint).status_code == 201
+    record = db.get("cust_a", "staff_01")
+    foreign = transit.datakey(key_name("cust_b")).wrapped         # a data key that only cust_b's Vault key can unwrap
+    db.put(dataclasses.replace(record, wrapped_key=foreign))
+    res = verify(client, mint, wav_bytes(voice(LOW, 5, seed=9)))
+    assert res.status_code == 403
+    assert res.json()["error"] == "decryption_failed" and res.json()["detail"]
+    assert db.logs == []                                           # no verification was logged

@@ -6,11 +6,13 @@ Every failure becomes a 503 {error, detail}: the caller is refused and nothing i
 from __future__ import annotations
 
 import base64
+import logging
 from dataclasses import dataclass
 from typing import Callable, Optional, Protocol, TypeVar
 
 from .errors import ServiceError
 
+log = logging.getLogger("speaker")
 T = TypeVar("T")
 
 
@@ -44,6 +46,15 @@ def _unavailable(detail: str = "the key service is not reachable") -> ServiceErr
     return ServiceError(503, "vault_unavailable", detail)
 
 
+def _invalid_request_reason(message: str) -> str:
+    """Tells a data key made by another customer's key from a damaged one, for the internal log only."""
+    if "message authentication failed" in message:
+        return "wrong_key"                    # a well-formed data key that this customer's key did not make
+    if "invalid ciphertext" in message or "missing ciphertext" in message:
+        return "malformed_data_key"           # not a Vault ciphertext at all (no prefix, bad base64, wrong length or version)
+    return "other_invalid_request"
+
+
 class HvacTransit:
     """Uses the hvac library. Authenticates with a token, or with an AppRole (role id + secret id)."""
 
@@ -75,9 +86,12 @@ class HvacTransit:
                     continue
                 raise _unavailable("the key service refused this service's credentials") from None
             except ex.InvalidRequest as e:
-                if "key not found" in str(e).lower():       # Vault answers 400, not 404, for a deleted key
+                message = str(e).lower()
+                if "key not found" in message:               # Vault answers 400, not 404, for a deleted key
                     raise ServiceError(503, "key_missing", "the customer's encryption key does not exist") from None
-                raise ServiceError(500, "decryption_failed", "the key service could not unwrap the data key") from None
+                # The caller always gets the same 403. The team gets the reason: a fixed word, never Vault's text, a key or a ciphertext.
+                log.warning("vault refused a request reason=%s", _invalid_request_reason(message))
+                raise ServiceError(403, "decryption_failed", "the key service could not unwrap the data key") from None
             except Exception:
                 raise _unavailable() from None
         raise _unavailable()

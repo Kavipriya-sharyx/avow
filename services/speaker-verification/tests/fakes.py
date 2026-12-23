@@ -47,7 +47,7 @@ class FakeTransit:
         try:
             return bytearray(AESGCM(secret).decrypt(raw[:12], raw[12:], key.encode()))
         except InvalidTag:
-            raise ServiceError(500, "decryption_failed", "the key service could not unwrap the data key") from None
+            raise ServiceError(403, "decryption_failed", "the key service could not unwrap the data key") from None
 
     def rewrap(self, key: str, wrapped: str) -> str:
         plain = self.decrypt(key, wrapped)

@@ -42,7 +42,7 @@ def test_other_customers_key_cannot_open_it(transit, vec):
     sealed = seal(transit, "cust_a", CTX, vec)
     with pytest.raises(ServiceError) as e:
         open_(transit, "cust_b", CTX, sealed)
-    assert e.value.code == "decryption_failed"
+    assert e.value.status == 403 and e.value.code == "decryption_failed" and e.value.detail
 
 
 def test_it_does_not_open_in_another_record_or_after_tampering(transit, vec):
