@@ -98,6 +98,8 @@ result = check_a2a_message(signed, resolve_key, seen=seen, audience=my_avow_id)`
       "python",
       "Python"
     )}
+    <p><strong>Working example:</strong> <a href="${config.repo}/tree/main/examples/a2a-booking" rel="noopener">examples/a2a-booking</a> runs a clinic agent and a hospital agent on your computer. It shows a booking with a signed receipt, and refusals for a changed message, a replay, an action outside the grant, a missing envelope and a fake card.</p>
+    <p>On the receiving side, pass the sender's <em>domain</em> keys as <code>resolveKey</code> (for example <code>wellKnownResolver()</code>). Never build it from the card inside the message: the check verifies that card against the domain keys first.</p>
     <p>The helpers ship in <code>@avowprotocol/sdk</code> (from 0.3.0) and <code>avowprotocol</code> on PyPI (from 0.5.0). Tests in both languages check each other's messages. More: <a href="/developers/">developer guide</a>, <a href="/blog/avow-mcp-a2a-ap2/">how Avow, MCP, A2A and AP2 fit together</a>, <a href="/spec/">the spec</a>.</p>
 
     <h2 id="versions">Versions</h2>

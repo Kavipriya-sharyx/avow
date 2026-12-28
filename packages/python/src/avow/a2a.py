@@ -101,7 +101,11 @@ def read_a2a_payload(obj: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
 def check_a2a_message(message: Mapping[str, Any], resolve_key: Any, card: Optional[str] = None, **kwargs: Any) -> CheckActionResult:
     """Checks an incoming A2A message with check_action: the Avow objects come from its
     metadata, the body from {messageId, parts}. ``card`` is needed when the message carries
-    none. Other keyword arguments (now, seen, audience, …) go to check_action."""
+    none. Other keyword arguments (now, seen, audience, …) go to check_action.
+
+    ``resolve_key`` must resolve the sender's DOMAIN keys (well_known_resolver, or a
+    static_resolver of keys you trust). Do not build it from the card in the message:
+    check_action verifies that card against the domain keys first, then uses its agent key."""
     p = read_a2a_payload(message) or {}
     card_jws = p.get("card") or card
     grants = p.get("grants")

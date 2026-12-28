@@ -122,6 +122,10 @@ export function readA2aPayload(obj: Json): AvowA2aPayload | null {
 /**
  * Checks an incoming A2A message with checkAction: the Avow objects come from its metadata,
  * the body from {messageId, parts}. `card` is needed when the message does not carry one.
+ *
+ * Pass a `resolveKey` for the sender's DOMAIN keys (wellKnownResolver, or staticResolver of
+ * keys you trust). Do not build it from the card in the message: checkAction verifies that
+ * card against the domain keys first and only then uses the agent key inside it.
  */
 export async function checkA2aMessage(
   message: Json,

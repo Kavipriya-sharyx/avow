@@ -22,6 +22,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - run: node examples/a2a-booking/demo.mjs
       - run: npm run check -w @avowprotocol/website
         env:
           AVOW_SITE_URL: https://avowprotocol.dev
