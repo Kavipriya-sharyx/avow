@@ -4,12 +4,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_
 WORKDIR /srv
 
 # constraints.txt pins the indirect dependencies too.
-COPY requirements.txt requirements-base.txt constraints.txt ./
+COPY requirements.txt requirements-base.txt requirements-diarization.txt constraints.txt ./
 RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu -c constraints.txt \
       torch==2.5.1+cpu torchaudio==2.5.1+cpu \
- && pip install --extra-index-url https://download.pytorch.org/whl/cpu -c constraints.txt -r requirements.txt
+ && pip install --extra-index-url https://download.pytorch.org/whl/cpu -c constraints.txt -r requirements-diarization.txt
 
-# The models are part of the image; nothing is downloaded at run time.
+# The ECAPA and ASR models are part of the image. Pyannote loads when enabled at run time.
 COPY scripts/download_model.py /tmp/download_model.py
 RUN HF_HOME=/tmp/hf python /tmp/download_model.py /opt/model /opt/asr \
  && rm -rf /tmp/hf /tmp/download_model.py /opt/model/.cache /opt/asr/.cache \
@@ -18,7 +18,7 @@ RUN HF_HOME=/tmp/hf python /tmp/download_model.py /opt/model /opt/asr \
 COPY app app
 RUN useradd --system --uid 10001 --no-create-home app
 USER app
-ENV MODEL_DIR=/opt/model ASR_MODEL_DIR=/opt/asr HF_HUB_OFFLINE=1 HF_HOME=/tmp/hf MPLCONFIGDIR=/tmp/matplotlib OMP_NUM_THREADS=2
+ENV MODEL_DIR=/opt/model ASR_MODEL_DIR=/opt/asr HF_HOME=/tmp/hf MPLCONFIGDIR=/tmp/matplotlib OMP_NUM_THREADS=2
 # OMP_NUM_THREADS matches the CPU limit in docker-compose.yml: more threads than CPUs is much slower.
 EXPOSE 8791
 HEALTHCHECK --start-period=60s CMD python -c "import json,sys,urllib.request as u; sys.exit(0 if json.load(u.urlopen('http://127.0.0.1:8791/health', timeout=5))['model_loaded'] else 1)"
