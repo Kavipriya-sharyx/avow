@@ -76,3 +76,18 @@ class FakeTranscriber:
         if self.error:
             raise self.error
         return self.text
+
+
+class FakeDetector:
+    """Calls every recording real unless a test sets `value` or `error`."""
+
+    def __init__(self):
+        self.value = 0.99
+        self.error = None
+        self.heard: List[int] = []
+
+    def score(self, wav):
+        self.heard.append(len(wav))
+        if self.error:
+            raise self.error
+        return self.value

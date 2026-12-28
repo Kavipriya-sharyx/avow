@@ -50,7 +50,7 @@ record that consent was obtained, not the speaker's own signature. To withdraw c
 
 ## Run it (development, from this folder)
 
-Needs Docker and Python 3.9+. The image holds both models. Replace the `<...>` values. All secrets stay on your machine (`data/` and `.env` are git-ignored).
+Needs Docker and Python 3.9+. The image holds all three models. Replace the `<...>` values. All secrets stay on your machine (`data/` and `.env` are git-ignored).
 
 ```powershell
 # 1. Secrets (PowerShell). Pick random values; use hex so they are URL-safe.
@@ -135,9 +135,49 @@ is still needed, so a short sentence said quickly can be refused with `insuffici
 | Challenge expired, used, or not this customer's and speaker's | 410 `challenge_expired`, 409 `challenge_used`, 404 `challenge_not_found` |
 | No `challenge_id` | 422 `challenge_required` |
 | Speech recognition unavailable or failing | 503 `asr_unavailable` |
+| Right digits, spoof flagged | 200 `passed: false`, `reason: spoof_detected` (no voice score) |
+| Spoof detection unavailable or failing | 503 `antispoof_unavailable` |
 
-The challenge stops an old recording from being replayed. It does **not** stop a cloned voice that can say any
-digits on demand, or a recording spliced together from single digits.
+The challenge stops an old recording from being replayed. On its own it does **not** stop a cloned voice that can say
+any digits on demand, or a recording spliced together from single digits.
+
+## Spoof detection
+
+After the digits are confirmed and before the voice is matched, `/verify` asks a pretrained AASIST model
+([clovaai/aasist](https://github.com/clovaai/aasist), MIT, commit `a04c986`, on CPU, built into the image) whether the
+speech is real. It gets the same audio as speech recognition, silence kept.
+
+- Flagged: **200** `passed: false`, `reason: spoof_detected`. The voice is not scored and the voiceprint is not decrypted.
+- Model missing, failing or returning no probability: **503** `antispoof_unavailable`. It never passes.
+- `ANTISPOOF_THRESHOLD` (0.5): flagged when the probability of real speech is below it; 0 flags nothing. 0.5 is not
+  calibrated. **In our tests it flagged 14 of 20 real recordings, caught 3 of 10 AI clones and 6 of 7 replays**, so
+  expect real speakers to be refused, and do not treat a pass as proof that the speaker is human.
+- The model was trained on 16 kHz English speech from ASVspoof 2019 logical access (text-to-speech and voice
+  conversion). It was **not** trained on replayed audio, on Tamil, or on current cloning tools.
+- It reads 64,600 samples (about 4 s). A shorter recording is repeated to fill that; a longer one is read in pieces
+  that cover all of it, and the lowest score counts.
+
+## Who is speaking
+
+`POST /api/v1/identify` (form: `file`, `consents` = JSON `{speaker_id: receipt}`, optional channel/start/end) returns one
+`result`: `FAKE`, the speaker id in capitals, `NOT_MATCHED` or `RETRY`.
+
+- Spoof detection runs first; `FAKE` is final and no voice is scored.
+- A name needs a score of at least `SAME_SPEAKER_THRESHOLD`. Being the closest is not enough.
+- `RETRY`: silent, unreadable or under 3 s of speech, or a model failed. At most 30 s of audio.
+- It takes any words and uses **no challenge**, so only the spoof model stands against a replayed recording, and that
+  model was not trained on replays.
+
+Enrol a person from several clips by repeating `file` in `/enroll`: the voiceprint is their average.
+`scripts/identify_eval.py` splits `data/` into enrolment, threshold and test recordings, picks both thresholds on the
+threshold set only and reports the test set.
+
+Catch rates are measured with recordings in `data/spoof/real`, `data/spoof/replayed` and `data/spoof/cloned`
+(git-ignored):
+
+```powershell
+docker run --rm --network none -v "${PWD}\scripts:/srv/scripts:ro" -v "${PWD}\data\spoof:/spoof:ro" avow-speaker-verification python scripts/spoof_report.py /spoof
+```
 
 ## What is kept, and where
 

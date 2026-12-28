@@ -35,6 +35,10 @@ class Settings:
     challenge_window_seconds: int = 600      # ... in this many seconds
     challenge_max_audio_seconds: float = 30.0
     asr_model_dir: str = "/opt/asr"
+    # Spoof detection. Speech with a "real" probability below this is flagged; 0 flags nothing. 0.5 is the
+    # model's own boundary, not fitted to our audio: it also flags many real recordings (see README).
+    antispoof_threshold: float = 0.5
+    antispoof_model_dir: str = "/opt/antispoof"
     # Consent
     max_consent_days: int = 366
     # Vault Transit (per-customer keys)
@@ -65,7 +69,12 @@ class Settings:
         admin = text("ADMIN_TOKEN_SHA256").lower()
         if admin and not re.fullmatch(r"[0-9a-f]{64}", admin):
             admin = ""  # same as the registry: a malformed hash switches that API off
+        spoof_threshold = number("ANTISPOOF_THRESHOLD", cls.antispoof_threshold, float)
+        if not 0.0 <= spoof_threshold <= 1.0:  # also refuses "nan", which would let everything pass
+            raise ValueError("ANTISPOOF_THRESHOLD must be between 0 and 1")
         return cls(
+            antispoof_threshold=spoof_threshold,
+            antispoof_model_dir=text("ANTISPOOF_MODEL_DIR", cls.antispoof_model_dir),
             customers_file=text("CUSTOMERS_FILE"),
             admin_token_sha256=admin,
             threshold=number("SAME_SPEAKER_THRESHOLD", cls.threshold, float),

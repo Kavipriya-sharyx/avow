@@ -1,4 +1,4 @@
-"""REAL speech through the real Whisper and ECAPA models. Runs inside the image, with recordings of a person.
+"""REAL speech through the real Whisper and ECAPA models (the anti-spoof model is faked here: this is about the digits). Runs inside the image, with recordings of a person.
 
 Put WAV files of someone saying the sentence with the digits 8 3 1 5 in data/challenge/ (git-ignored):
 8315.wav (English) and 8315_ta.wav (Tamil). Set RUN_REAL_SPEECH=1 and REAL_SPEECH_DIR to that folder.
@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from app import challenge
 from app.main import create_app
 from conftest import AUTH_A, make_settings
+from fakes import FakeDetector
 
 pytestmark = pytest.mark.skipif(os.environ.get("RUN_REAL_SPEECH") != "1", reason="set RUN_REAL_SPEECH=1 and REAL_SPEECH_DIR (real recordings needed)")
 
@@ -34,7 +35,7 @@ def test_real_speech(name, models, customers, transit, db, mint, monkeypatch):
     embedder, asr = models
     queue = ["4729", "8315"]
     monkeypatch.setattr(challenge, "new_digits", lambda: queue.pop(0))
-    with TestClient(create_app(make_settings(), embedder, customers=customers, transit=transit, store=db, transcriber=asr)) as c:
+    with TestClient(create_app(make_settings(), embedder, customers=customers, transit=transit, store=db, transcriber=asr, detector=FakeDetector())) as c:
         c.headers.update(AUTH_A)
 
         def post(route, **form):

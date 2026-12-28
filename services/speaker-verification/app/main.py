@@ -6,8 +6,10 @@ a valid consent receipt has been checked.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import math
 import re
 import tempfile
 import time
@@ -20,12 +22,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from starlette.exceptions import HTTPException
 
-from . import __version__, audio, batch, challenge, consent as consent_mod, crypto, ramguard, report, store as store_mod, vault
+from . import __version__, antispoof, audio, batch, challenge, consent as consent_mod, crypto, ramguard, report, store as store_mod, vault
+from .antispoof import AasistDetector, Detector
 from .asr import Transcriber, WhisperTranscriber
 from .auth import Gate, Principal
 from .config import Settings
 from .customers import CUSTOMER_ID, Customer, Customers
 from .errors import ServiceError
+from .identify import RESERVED, RETRY, RETRY_AUDIO, average, decide
 from .model import Embedder, cosine
 from .store import ChallengeRecord, Store, VerificationRecord, VoiceprintRecord
 from .vault import Transit, key_name
@@ -34,6 +38,8 @@ log = logging.getLogger("speaker")
 
 MAX_LABELS_BYTES = 256 * 1024
 MAX_CONSENTS_BYTES = 256 * 1024
+MAX_ENROLL_FILES = 20
+MAX_CANDIDATES = 10
 SPEAKER_REF = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 
@@ -56,12 +62,13 @@ def create_app(
     store: Optional[Store] = None,
     shredder: Optional[Transit] = None,
     transcriber: Optional[Transcriber] = None,
+    detector: Optional[Detector] = None,
 ) -> FastAPI:
     _setup_logging()
     settings = settings or Settings.from_env()
     if customers is None:
         customers = Customers.from_file(settings.customers_file) if settings.customers_file else Customers({})
-    state = {"embedder": embedder, "diarizer": diarizer, "transit": transit, "store": store, "shredder": shredder, "asr": transcriber}
+    state = {"embedder": embedder, "diarizer": diarizer, "transit": transit, "store": store, "shredder": shredder, "asr": transcriber, "spoof": detector}
 
     def get_embedder() -> Embedder:
         if state["embedder"] is None:
@@ -72,6 +79,11 @@ def create_app(
         if state["asr"] is None:
             raise ServiceError(503, "asr_unavailable", "the speech recognition model is not loaded")
         return state["asr"]
+
+    def get_detector() -> Detector:
+        if state["spoof"] is None:
+            raise ServiceError(503, "antispoof_unavailable", "the spoof detection model is not loaded")
+        return state["spoof"]
 
     def get_transit() -> Transit:
         if state["transit"] is None:
@@ -137,6 +149,11 @@ def create_app(
                 state["asr"] = WhisperTranscriber(settings.asr_model_dir)
             except Exception as e:
                 log.error("speech recognition failed to load: %s", type(e).__name__)
+        if state["spoof"] is None:
+            try:
+                state["spoof"] = AasistDetector(settings.antispoof_model_dir)
+            except Exception as e:
+                log.error("spoof detection failed to load: %s", type(e).__name__)
         if state["transit"] is None:
             state["transit"] = vault.from_settings(settings)
         if state["shredder"] is None:
@@ -185,7 +202,7 @@ def create_app(
     @app.post("/api/v1/enroll", status_code=201)
     def enroll(
         request: Request,
-        file: UploadFile = File(...),
+        file: List[UploadFile] = File(...),  # one or several clips of the same person
         speaker_id: str = Form(...),
         consent: str = Form(""),
         staff_channel: Optional[int] = Form(None),
@@ -197,11 +214,16 @@ def create_app(
         receipt = check_consent(customer, consent, speaker)      # 1. consent, before the audio is looked at
         model, transit, db = get_embedder(), get_transit(), get_store()
         transit.check(key_name(customer.id))                      # 2. fail early if Vault or the key is missing
-        prepared = audio.prepare(
-            read_upload(file), channel=staff_channel, start=staff_start, end=staff_end,
+        if len(file) > MAX_ENROLL_FILES:
+            raise ServiceError(413, "too_many_files", f"at most {MAX_ENROLL_FILES} files")
+        clips = [audio.prepare(
+            read_upload(f), channel=staff_channel, start=staff_start, end=staff_end,
             min_speech_seconds=settings.min_speech_seconds, max_seconds=settings.max_audio_seconds,
-        )
-        vector = model.embed(prepared.speech)
+        ) for f in file]
+        prepared = clips[0]
+        vector = model.embed(prepared.speech) if len(clips) == 1 else average([model.embed(c.speech) for c in clips])
+        audio_sha256 = prepared.sha256 if len(clips) == 1 else "sha256:" + hashlib.sha256("".join(c.sha256 for c in clips).encode()).hexdigest()
+        duration, speech_seconds = sum(c.duration for c in clips), sum(c.speech_seconds for c in clips)
         record_id = uuid.uuid4().hex
         context = crypto.aad(customer.id, record_id, receipt.jti, settings.model_revision)
         sealed = crypto.seal(transit, customer.id, context, vector)   # 3. encrypt; the plaintext key is wiped
@@ -209,11 +231,11 @@ def create_app(
         db.put(VoiceprintRecord(                                  # 4. store: only ciphertext and non-sensitive facts
             id=record_id, customer_id=customer.id, speaker_ref=speaker, model_revision=settings.model_revision,
             ciphertext=sealed.ciphertext, nonce=sealed.nonce, wrapped_key=sealed.wrapped_key, vault_key=key_name(customer.id),
-            audio_sha256=prepared.sha256, audio_seconds=round(prepared.duration, 2), speech_seconds=round(prepared.speech_seconds, 2),
+            audio_sha256=audio_sha256, audio_seconds=round(duration, 2), speech_seconds=round(speech_seconds, 2),
             sample_rate=prepared.sample_rate, consent_jti=receipt.jti, consent_sha256=receipt.sha256, consent_jws=receipt.jws,
             created_at=store_mod.now(),
         ))
-        return {"voiceprint_id": record_id, "speaker_id": speaker, "speech_seconds": round(prepared.speech_seconds, 2), "consent_id": receipt.jti, "model_revision": settings.model_revision}
+        return {"voiceprint_id": record_id, "speaker_id": speaker, "speech_seconds": round(speech_seconds, 2), "consent_id": receipt.jti, "model_revision": settings.model_revision}
 
     def enrolled(db: Store, customer: Customer, speaker: str) -> VoiceprintRecord:
         record = db.get(customer.id, speaker)
@@ -250,6 +272,7 @@ def create_app(
         speaker = speaker_ref(speaker_id)
         receipt = check_consent(customer, consent, speaker)
         model, asr, transit, db = get_embedder(), get_transcriber(), get_transit(), get_store()
+        detector = get_detector()
         record = enrolled(db, customer, speaker)
         if not challenge_id:
             raise ServiceError(422, "challenge_required", "get a challenge from POST /api/v1/challenge and send its challenge_id")
@@ -271,11 +294,24 @@ def create_app(
         del heard, expected
         if not said_it:
             return {"passed": False, "reason": "challenge_mismatch", "speaker_id": speaker, "advisory": True}
-        fresh = model.embed(prepared.speech)
+        try:
+            spoofed = antispoof.is_spoof(detector.score(prepared.window), settings.antispoof_threshold)
+        except Exception as e:
+            log.error("spoof detection failed: %s", type(e).__name__)
+            raise ServiceError(503, "antispoof_unavailable", "spoof detection failed: ask for a new challenge and try again") from None
+        if spoofed:  # no speaker score, and the stored voiceprint is not even decrypted
+            return {"passed": False, "reason": "spoof_detected", "speaker_id": speaker, "advisory": True}
+        try:
+            fresh = model.embed(prepared.speech)
+        except Exception as e:
+            log.error("speaker model failed: %s", type(e).__name__)
+            raise ServiceError(503, "speaker_model_failed", "speaker matching failed: ask for a new challenge and try again") from None
         context = crypto.aad(customer.id, record.id, record.consent_jti, record.model_revision)
         stored = crypto.open_or_503(transit, customer.id, context, crypto.Sealed(record.ciphertext, record.nonce, record.wrapped_key))
         score = cosine(stored, fresh)                              # the stored voiceprint exists in memory only here
         del stored, fresh
+        if not math.isfinite(score):
+            raise ServiceError(503, "speaker_model_failed", "speaker matching failed: ask for a new challenge and try again")
         same = score >= settings.threshold
         db.add_verification(VerificationRecord(
             customer_id=customer.id, voiceprint_id=record.id, speaker_ref=speaker, score=round(score, 6), threshold=settings.threshold,
@@ -286,6 +322,60 @@ def create_app(
         return {"passed": same, "reason": None if same else "speaker_mismatch",
                 "score": round(score, 6), "same_speaker": same, "threshold": settings.threshold, "speaker_id": speaker,
                 "speech_seconds": round(prepared.speech_seconds, 2), "advisory": True}
+
+    @app.post("/api/v1/identify")
+    def identify_speaker(
+        request: Request,
+        file: UploadFile = File(...),
+        consents: str = Form(...),
+        staff_channel: Optional[int] = Form(None),
+        staff_start: Optional[float] = Form(None),
+        staff_end: Optional[float] = Form(None),
+    ):
+        """One result for one recording. `consents` names the candidates: {speaker_id: consent receipt}."""
+        customer = customer_of(request)
+        try:
+            receipts = json.loads(consents) if len(consents) <= MAX_CONSENTS_BYTES else None
+        except ValueError:
+            receipts = None
+        if not isinstance(receipts, dict) or not 1 <= len(receipts) <= MAX_CANDIDATES:
+            raise ServiceError(422, "bad_consents", "consents must be a JSON object of 1 to 10 speakers: { \"speaker_id\": \"<consent receipt>\" }")
+        names = [speaker_ref(s) for s in receipts]
+        if len({s.upper() for s in names}) != len(names) or any(s.upper() in RESERVED for s in names):
+            raise ServiceError(422, "bad_speaker", "speaker ids must differ without regard to case and must not be a result word")
+        for speaker in names:  # every candidate needs consent, before the audio is looked at
+            receipt = receipts[speaker]
+            check_consent(customer, receipt if isinstance(receipt, str) else "", speaker)
+        transit, db = get_transit(), get_store()
+        records = {s: enrolled(db, customer, s) for s in names}
+        transit.check(key_name(customer.id))
+
+        def result(value: str):
+            return {"result": value, "advisory": True}  # never enough on its own to approve anything
+
+        try:
+            prepared = audio.prepare(
+                read_upload(file), channel=staff_channel, start=staff_start, end=staff_end,
+                min_speech_seconds=settings.min_speech_seconds, max_seconds=settings.max_audio_seconds,
+            )
+        except ServiceError as e:
+            if e.code in RETRY_AUDIO:
+                return result(RETRY)
+            raise
+        if len(prepared.window) > settings.challenge_max_audio_seconds * audio.SAMPLE_RATE:
+            raise ServiceError(413, "audio_too_long", f"at most {settings.challenge_max_audio_seconds:g} seconds")
+        if state["spoof"] is None or state["embedder"] is None:
+            return result(RETRY)
+
+        def voiceprints():
+            out = {}
+            for speaker, record in records.items():
+                context = crypto.aad(customer.id, record.id, record.consent_jti, record.model_revision)
+                out[speaker] = crypto.open_or_503(transit, customer.id, context, crypto.Sealed(record.ciphertext, record.nonce, record.wrapped_key))
+            return out
+
+        return result(decide(prepared, detector=state["spoof"], embedder=state["embedder"], voiceprints=voiceprints,
+                             spoof_threshold=settings.antispoof_threshold, speaker_threshold=settings.threshold))
 
     @app.delete("/api/v1/speakers/{speaker_id}")
     def delete_speaker(request: Request, speaker_id: str):
