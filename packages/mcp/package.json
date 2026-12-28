@@ -1,6 +1,6 @@
 {
   "name": "@avowprotocol/mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "mcpName": "io.github.avowprotocol/avow",
   "description": "MCP server for the Avow trust protocol: let any AI assistant verify who an agent is, what it was allowed to do, and whether a tool or call is genuine.",
   "license": "Apache-2.0",
@@ -40,7 +40,7 @@
     "test": "tsc -p tsconfig.json --noEmit && vitest run"
   },
   "dependencies": {
-    "@avowprotocol/sdk": "^0.2.0",
+    "@avowprotocol/sdk": "^0.2.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.1.0"
   },
