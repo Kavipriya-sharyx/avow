@@ -110,6 +110,10 @@ admin token (shredding). Errors are `{"error": "...", "detail": "..."}`. Respons
 
 A match is advisory only: **voice alone never approves money or any sensitive action.**
 There is no endpoint that returns an embedding.
+Verification now requires a speaker detector. If it is not loaded, `/api/v1/verify` returns
+`diarization_unavailable`; recordings with more than one detected speaker fail with
+`multiple_speakers`. The default Docker image does not include pyannote, so verification is
+unavailable there until the detector is installed and `ENABLE_DIARIZATION=true` is set.
 
 ## Spoken challenge
 
@@ -220,12 +224,13 @@ models: put `8315.wav` (English) and `8315_ta.wav` (Tamil) in `data/challenge/`,
 docker run --rm -e RUN_REAL_SPEECH=1 -e REAL_SPEECH_DIR=/speech -v "${PWD}\data\challenge:/speech:ro" -v "${PWD}\tests:/srv/tests:ro" -v "${PWD}\pytest.ini:/srv/pytest.ini:ro" --user root avow-speaker-verification sh -c "pip install -q pytest==8.3.4 httpx==0.28.1 && python -m pytest -v tests/test_real_speech.py"
 ```
 
-## Diarization (optional)
+## Diarization
 
 With `ENABLE_DIARIZATION=true`, pyannote finds the speaker who talks most inside `staff_start`/`staff_end` and uses
 all of that speaker's audio in the call. It is not in the Docker image and has not been run with the real pyannote
 models. To try it locally, install `requirements-diarization.txt`, set `HF_TOKEN`, `MODEL_DIR` and
 `ALLOW_DISK_TEMP=true`, then `uvicorn app.main:create_app --factory --port 8791`.
+Verification requires this detector even when the recording uses a selected channel or time window.
 
 ## Updating pinned versions
 

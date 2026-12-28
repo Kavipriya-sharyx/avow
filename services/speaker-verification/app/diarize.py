@@ -49,7 +49,8 @@ class PyannoteDiarizer:
         if self._pipeline is None:
             raise RuntimeError("pyannote pipeline not available: check HF_TOKEN and accept the model terms")
 
-    def turns(self, wav: np.ndarray) -> list:
+    def turns(self, wav: np.ndarray, *, detect_speakers: bool = False) -> list:
         tensor = self._torch.from_numpy(np.ascontiguousarray(wav)).unsqueeze(0)
-        result = self._pipeline({"waveform": tensor, "sample_rate": SAMPLE_RATE}, num_speakers=2)
+        options = {"max_speakers": 2} if detect_speakers else {"num_speakers": 2}
+        result = self._pipeline({"waveform": tensor, "sample_rate": SAMPLE_RATE}, **options)
         return [(t.start, t.end, who) for t, _, who in result.itertracks(yield_label=True)]

@@ -76,3 +76,8 @@ class FakeTranscriber:
         if self.error:
             raise self.error
         return self.text
+
+
+class SingleSpeaker:
+    def turns(self, wav, *, detect_speakers=False):
+        return [(0, len(wav) / 16000, "speaker")]
