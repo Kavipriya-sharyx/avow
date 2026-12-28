@@ -149,7 +149,8 @@ describe('conformance: actions.json', () => {
   }
   for (const v of file.deny) {
     it(`deny ${v.id}`, () => {
-      // The guard's rule: an action must be in scopes and not in deny.
+      // The deny rule from AP-0001, built from SDK scope functions. The TS SDK has no ActionGuard;
+      // the Python conformance test runs these same vectors through the real guard.
       expect(scopeAllowed(v.scopes, v.action) && !scopeAllowed(v.deny, v.action)).toBe(v.expect_allowed);
     });
   }

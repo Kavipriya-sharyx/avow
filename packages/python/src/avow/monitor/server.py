@@ -4,7 +4,7 @@ Guards:     POST /api/v1/sync            Authorization: Bearer <ingest token>
 Dashboard:  GET  /                       sign in with the admin token
             GET  /api/v1/overview        totals for today, agents, latest alerts
             GET  /api/v1/receipts        ?agent=&outcome=&before=
-            GET  /api/v1/receipts.csv    ?agent=&outcome=&from=&to=
+            GET  /api/v1/receipts.csv    ?agent=&outcome=&from=&to=  (newest 50,000 rows at most)
             POST /api/v1/agents/stop     {"agent", "reason"}   (header X-Avow: 1)
             POST /api/v1/agents/resume   {"agent"}             (header X-Avow: 1)
             POST /api/v1/agents/recheck  {"agent"}             (header X-Avow: 1)
@@ -47,6 +47,10 @@ def _csv_cell(value: Any) -> str:
     text = "" if value is None else str(value)
     # A cell starting with one of these is a formula to Excel and Sheets (CSV injection).
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+# Most rows one CSV download returns (newest first). Use from= and to= to export older rows.
+CSV_MAX_ROWS = 50_000
 
 
 def receipts_csv(rows: List[Dict[str, Any]]) -> str:
@@ -223,19 +227,23 @@ class MonitorServer:
                 if url.path == "/api/v1/receipts.csv":
                     if not self._admin():
                         return
+                    # Capped so one click cannot load a huge database into memory: newest rows first,
+                    # one extra row fetched to tell whether the export was cut short.
+                    cap = CSV_MAX_ROWS
                     rows = srv.monitor.store.receipts(
                         agent=q.get("agent") or None,
                         outcome=q.get("outcome") if q.get("outcome") in OUTCOMES else None,
-                        limit=None,
+                        limit=cap + 1,
+                        max_limit=cap + 1,
                         since=_epoch(q.get("from")),
                         until=_epoch(q.get("to")),
                     )
-                    return self._send(
-                        200,
-                        receipts_csv(rows).encode("utf-8"),
-                        "text/csv; charset=utf-8",
-                        {"Content-Disposition": 'attachment; filename="receipts.csv"'},
-                    )
+                    truncated = len(rows) > cap
+                    headers = {"Content-Disposition": 'attachment; filename="receipts.csv"'}
+                    if truncated:
+                        rows = rows[:cap]
+                        headers["X-Avow-Truncated"] = f"newest {cap} rows; narrow the dates with from= and to= for the rest"
+                    return self._send(200, receipts_csv(rows).encode("utf-8"), "text/csv; charset=utf-8", headers)
                 return self._json(404, {"error": "not_found"})
 
             def do_POST(self) -> None:

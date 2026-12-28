@@ -275,3 +275,23 @@ def test_receipts_csv_export_is_filtered_and_escaped(world):
     for window in ("from=9999999999", "to=1"):
         _, empty, _ = call_text(base, f"/api/v1/receipts.csv?{window}", cookie=c)
         assert len(list(csv.reader(io.StringIO(empty)))) == 1
+
+
+def test_receipts_csv_export_is_capped(world, monkeypatch):
+    import avow.monitor.server as server_mod
+
+    g, link, base = world["guard"], world["link"], world["base"]
+    for _ in range(3):
+        g.perform(Action("browser.navigate", "crm.example.com"), lambda: None)
+    assert link.sync_once() and link.last_error is None
+    c = login(base)
+
+    monkeypatch.setattr(server_mod, "CSV_MAX_ROWS", 2)
+    _, body, headers = call_text(base, "/api/v1/receipts.csv", cookie=c)
+    assert len(list(csv.reader(io.StringIO(body)))) == 1 + 2
+    assert "newest 2 rows" in headers["X-Avow-Truncated"]
+
+    monkeypatch.setattr(server_mod, "CSV_MAX_ROWS", 3)
+    _, body, headers = call_text(base, "/api/v1/receipts.csv", cookie=c)
+    assert len(list(csv.reader(io.StringIO(body)))) == 1 + 3
+    assert headers.get("X-Avow-Truncated") is None
