@@ -272,24 +272,32 @@ const chainResult = await verifyGrantChain(chain, { resolveKey, card });
     <h2 id="a2a-mcp">A2A and MCP</h2>
     <p>Avow rides inside existing agent protocols instead of replacing them.</p>
     <h3>A2A</h3>
-    <p>Link your Avow card from your A2A agent card, and send the Avow objects in each message's metadata.</p>
+    <p>Declare the Avow extension in your A2A 1.0 agent card, and send the Avow objects in each message's metadata under the extension URI. The SDKs do this for you: <code>withA2aExtension</code>, <code>attachToA2aMessage</code>, <code>checkA2aMessage</code> and <code>attachA2aReceipt</code> (Python: <code>with_a2a_extension</code>, <code>attach_to_a2a_message</code>, <code>check_a2a_message</code>, <code>attach_a2a_receipt</code>). Full format: <a href="/ext/a2a/v1/">Avow A2A extension</a>.</p>
     ${jsonBlock(
       {
         name: "Northwind front desk",
-        extensions: {
-          avow: {
-            card: "https://northwind-clinic.example/.well-known/avow/agents/frontdesk.jwt",
-            hash: "sha256:…",
-          },
+        capabilities: {
+          extensions: [
+            {
+              uri: "https://avowprotocol.dev/ext/a2a/v1",
+              required: false,
+              params: {
+                id: "avow:northwind-clinic.example:agent:frontdesk",
+                card: "https://northwind-clinic.example/.well-known/avow/agents/frontdesk.jwt",
+              },
+            },
+          ],
         },
       },
       "A2A agent card (excerpt)"
     )}
     ${jsonBlock(
       {
-        role: "agent",
-        parts: [{ kind: "text", text: "Request a slot on 3 Dec, morning." }],
-        metadata: { avow: { envelope: "eyJ…", intent: "eyJ…", grant: "eyJ…" } },
+        messageId: "msg-1",
+        role: "ROLE_USER",
+        parts: [{ text: "Request a slot on 3 Dec, morning." }],
+        extensions: ["https://avowprotocol.dev/ext/a2a/v1"],
+        metadata: { "https://avowprotocol.dev/ext/a2a/v1": { envelope: "eyJ…", intent: "eyJ…", grants: ["eyJ…"] } },
       },
       "A2A message (excerpt)"
     )}

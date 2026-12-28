@@ -440,6 +440,7 @@ A receiver answers with these status codes:
 
 ### 9.5 Agent ↔ agent
 - **A2A:** put the Agent Card's hash and URL in the A2A agent card's `extensions` (key `avow`). Send the Envelope, Intent and Grant in message `metadata.avow`.
+  *Update for A2A 1.0:* A2A 1.0 lists extensions by URI, so this line is replaced by proposal [AP-0003](https://github.com/avowprotocol/avow/blob/main/spec/proposals/AP-0003-a2a-binding.md) (extension URI `https://avowprotocol.dev/ext/a2a/v1`, objects in `metadata` under that URI, `body_hash` over `{messageId, parts}`). Readers SHOULD accept both locations.
 - **MCP:** an MCP client sends `_meta.avow` with the envelope on `tools/call`. An MCP server publishes its own card and returns receipts in `_meta.avow.receipt`.
 
 **Tool descriptions on MCP.** An MCP server that has a card listing its tools (§4.1) SHOULD add `_meta.avow.card` to its `tools/list` result. The value is the card's URL or the card JWS.

@@ -33,6 +33,7 @@ export async function build({ quiet = false } = {}) {
   const about = (await imp("../src/pages/about.mjs")).default;
   const faqMod = await imp("../src/pages/faq.mjs");
   const privacy = (await imp("../src/pages/privacy.mjs")).default;
+  const a2aExtension = (await imp("../src/pages/a2a-extension.mjs")).default;
   const blog = await imp("../src/pages/blog.mjs");
   const { oneParagraph, pillars } = await imp("../src/layout.mjs");
 
@@ -67,6 +68,7 @@ export async function build({ quiet = false } = {}) {
     ["/about/", about()],
     ["/faq/", faqMod.default()],
     ["/privacy/", privacy()],
+    ["/ext/a2a/v1/", a2aExtension()],
     ["/blog/", blog.blogIndex(posts, { hasImage })],
     ...posts.map((p) => [p.path, blog.blogPost(p, posts, { hasImage })]),
   ];
@@ -113,6 +115,7 @@ export async function build({ quiet = false } = {}) {
     "/about/": ["src/pages/about.mjs"],
     "/faq/": ["src/pages/faq.mjs"],
     "/privacy/": ["src/pages/privacy.mjs"],
+    "/ext/a2a/v1/": ["src/pages/a2a-extension.mjs"],
     "/blog/": ["src/pages/blog.mjs", "src/blog"],
   };
   const postByPath = new Map(posts.map((p) => [p.path, p]));

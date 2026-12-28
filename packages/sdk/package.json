@@ -1,6 +1,6 @@
 {
   "name": "@avowprotocol/sdk",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Reference TypeScript SDK for the Avow trust protocol: Agent Cards, Intents, Grants, Envelopes and Receipts.",
   "license": "Apache-2.0",
   "type": "module",
