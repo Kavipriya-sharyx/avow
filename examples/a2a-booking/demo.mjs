@@ -19,6 +19,7 @@ import {
   createGrant,
   createIntent,
   createReceipt,
+  decode,
   findA2aExtension,
   generateKeyPair,
   hash,
@@ -26,6 +27,7 @@ import {
   readA2aPayload,
   staticResolver,
   verify,
+  verifyReceiptChain,
   withA2aExtension,
 } from '@avowprotocol/sdk';
 
@@ -76,6 +78,19 @@ const cardFor = (sub, name, org, agentKey, purposes, maxScopes) =>
 const hospitalCard = await cardFor(HOSPITAL_AGENT, 'Riverside front desk', hospitalOrg, hospitalAgent, ['appointment'], ['booking.*']);
 const seen = memoryReplayStore(); // replay memory: each envelope works once
 const bookings = [];
+const hospitalLog = []; // the hospital agent's receipt chain: done and denied, one log (AP-0003 §5-§6)
+const unsignedRefusals = []; // refusals from senders that could not be authenticated: logged, not signed
+
+// Refusals where the sender's card, intent and envelope signatures verified, so the hospital
+// signs a denied receipt (AP-0003 §6). Anything else is not authenticated: a stranger could
+// send junk all day, so the hospital does not sign for it (it may, rate-limited).
+const AUTHENTICATED_REFUSALS = new Set(['body_mismatch', 'audience_mismatch', 'replay', 'duplicate_intent']);
+
+async function record(payload) {
+  const receipt = await createReceipt(payload, hospitalAgent, hospitalLog.at(-1));
+  hospitalLog.push(receipt);
+  return receipt;
+}
 
 function startHospital() {
   const server = createServer(async (req, res) => {
@@ -114,15 +129,37 @@ function startHospital() {
       // clinic's domain keys first, and only then trusts the agent key inside it.
       const result = await checkA2aMessage(message, { resolveKey: domainKeys, seen, audience: HOSPITAL_AGENT });
       if (!result.ok) {
-        return send(result.status, { jsonrpc: '2.0', id: rpc.id, error: { code: -32600, message: 'Refused by Avow', data: { avow: { code: result.code, reason: result.reason } } } });
+        const avow = { code: result.code, reason: result.reason };
+        const p = readA2aPayload(message);
+        if (result.status === 403 || AUTHENTICATED_REFUSALS.has(result.code)) {
+          // A refusal is a record too: sign it, pointing at exactly what was checked.
+          avow.receipt = await record({
+            action: decode(p.envelope).payload.action,
+            outcome: 'denied',
+            envelope: p.envelope,
+            intent: p.intent,
+            grant: p.grants[0],
+            detail: { code: result.code },
+          });
+        } else {
+          unsignedRefusals.push({ code: result.code, at: Date.now() });
+        }
+        // A2A has no error code for trust refusals yet; -32600 until the maintainers advise.
+        return send(result.status, { jsonrpc: '2.0', id: rpc.id, error: { code: -32600, message: 'Refused by Avow', data: { [A2A_EXTENSION_URI]: avow } } });
       }
 
       const booking = { id: `BK-${1000 + bookings.length + 1}`, slot: message.parts.find((p) => p.data)?.data?.slot };
       bookings.push(booking);
-      const receipt = await createReceipt(
-        { action: result.envelope.action, outcome: 'done', envelope: readA2aPayload(message).envelope, detail: { booking: booking.id }, display: `Booked ${booking.slot}` },
-        hospitalAgent,
-      );
+      const p = readA2aPayload(message);
+      const receipt = await record({
+        action: result.envelope.action,
+        outcome: 'done',
+        envelope: p.envelope,
+        intent: p.intent,
+        grant: p.grants[0],
+        detail: { booking: booking.id },
+        display: `Booked ${booking.slot}`,
+      });
       const reply = attachA2aReceipt(
         { messageId: `reply-${message.messageId}`, role: 'ROLE_AGENT', parts: [{ text: `Booked: ${booking.id} at ${booking.slot}` }] },
         receipt,
@@ -150,6 +187,16 @@ const grant = await createGrant(
 const server = await startHospital();
 const base = `http://127.0.0.1:${server.address().port}`;
 let n = 0;
+
+const refusal = (rpc) => rpc.error?.data?.[A2A_EXTENSION_URI] ?? {};
+
+// The clinic checks a denied receipt: signed by the hospital, outcome denied, and pointing
+// at exactly the envelope the clinic sent.
+async function checkDenied(r, keys, label) {
+  const { code, receipt } = refusal(r.rpc);
+  const d = receipt && (await verify(receipt, { resolveKey: keys, expectTyp: 'avow-receipt+jwt' })).payload;
+  expect(d?.outcome === 'denied' && d?.detail?.code === code && d?.envelope === (await hash(r.envelope)), `signed "denied" receipt #${d?.seq} for ${label}`);
+}
 
 async function sendToHospital(endpoint, message, { action = 'booking.request', ref, tamper } = {}) {
   const to = { type: 'avow', value: HOSPITAL_AGENT };
@@ -201,7 +248,8 @@ try {
   const changed = await sendToHospital(endpoint, { ...request, messageId: 'msg-2' }, {
     tamper: (m) => ({ ...m, parts: [{ text: 'Cancel all appointments for patient ref 4411.' }, m.parts[1]] }),
   });
-  expect(changed.status === 401 && changed.rpc.error?.data?.avow?.code === 'body_mismatch', `hospital refused: ${changed.rpc.error?.data?.avow?.code}`);
+  expect(changed.status === 401 && refusal(changed.rpc).code === 'body_mismatch', `hospital refused: ${refusal(changed.rpc).code}`);
+  await checkDenied(changed, hospitalKeys, 'the changed message');
 
   // Step 4: the same signed message is sent again.
   say('\n4. The same signed request is sent a second time (replay)');
@@ -211,12 +259,14 @@ try {
     body: JSON.stringify(ok.body),
   });
   const againRpc = await again.json();
-  expect(again.status === 401 && againRpc.error?.data?.avow?.code === 'replay', `hospital refused: ${againRpc.error?.data?.avow?.code}`);
+  expect(again.status === 401 && refusal(againRpc).code === 'replay', `hospital refused: ${refusal(againRpc).code}`);
+  await checkDenied({ rpc: againRpc, envelope: ok.envelope }, hospitalKeys, 'the replay');
 
   // Step 5: the agent tries something its grant does not allow.
   say('\n5. Clinic agent tries to take a payment (its grant allows bookings only)');
   const pay = await sendToHospital(endpoint, { messageId: 'msg-3', role: 'ROLE_USER', parts: [{ text: 'Charge a ₹500 deposit to the patient card on file.' }] }, { action: 'payment.initiate' });
-  expect(pay.status === 403 && pay.rpc.error?.data?.avow?.code === 'scope_denied', `hospital refused: ${pay.rpc.error?.data?.avow?.code}`);
+  expect(pay.status === 403 && refusal(pay.rpc).code === 'scope_denied', `hospital refused: ${refusal(pay.rpc).code}`);
+  await checkDenied(pay, hospitalKeys, 'the payment attempt');
 
   // Step 6: a message with no Avow at all.
   say('\n6. A message arrives with no Avow objects');
@@ -226,7 +276,8 @@ try {
     body: JSON.stringify({ jsonrpc: '2.0', id: 99, method: 'SendMessage', params: { message: { messageId: 'msg-4', role: 'ROLE_USER', parts: [{ text: 'Book me in.' }] } } }),
   });
   const bareRpc = await bare.json();
-  expect(bare.status === 401 && bareRpc.error?.data?.avow?.code === 'malformed', `hospital refused: ${bareRpc.error?.data?.avow?.code}`);
+  expect(bare.status === 401 && refusal(bareRpc).code === 'malformed', `hospital refused: ${refusal(bareRpc).code}`);
+  expect(!refusal(bareRpc).receipt, 'no signed receipt: the sender is unknown, so it is only logged');
 
   // Step 7: an impostor makes its own "Northwind" card, signed with its own key.
   say('\n7. An impostor sends a fake Northwind card signed with its own key');
@@ -244,7 +295,15 @@ try {
     body: JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'SendMessage', params: { message: attachToA2aMessage(fakeMsg, { envelope: fakeEnv, intent: fakeIntent, grants: [fakeGrant], card: fakeCard }) } }),
   });
   const fakeRpc = await fake.json();
-  expect(fake.status === 401 && ['unknown_key', 'bad_signature'].includes(fakeRpc.error?.data?.avow?.code), `hospital refused: ${fakeRpc.error?.data?.avow?.code} (the card is not signed by ${CLINIC_DOMAIN}'s published key)`);
+  expect(fake.status === 401 && ['unknown_key', 'bad_signature'].includes(refusal(fakeRpc).code), `hospital refused: ${refusal(fakeRpc).code} (the card is not signed by ${CLINIC_DOMAIN}'s published key)`);
+  expect(!refusal(fakeRpc).receipt, 'no signed receipt: an impostor cannot make the hospital sign for it');
+
+  // Step 8: the hospital's record, checked end to end.
+  say('\n8. The hospital\'s receipt chain is checked end to end');
+  const chain = await verifyReceiptChain(hospitalLog, { resolveKey: hospitalKeys });
+  const outcomes = hospitalLog.map((r) => decode(r).payload.outcome);
+  expect(chain.ok && outcomes.join(',') === 'done,denied,denied,denied', `${hospitalLog.length} receipts, unbroken chain: ${outcomes.join(', ')}`);
+  expect(unsignedRefusals.length === 2, `${unsignedRefusals.length} unauthenticated refusals logged locally, not signed`);
 
   say(`\nBookings made: ${bookings.length} (${bookings.map((b) => b.id).join(', ')}). Only the genuine request got through.`);
   expect(bookings.length === 1, 'exactly one booking');

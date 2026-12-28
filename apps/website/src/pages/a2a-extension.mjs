@@ -66,7 +66,12 @@ export default function a2aExtension() {
     <h2 id="receipt">4. Return a receipt</h2>
     <p>The agent that acted puts its signed Receipt in the reply's <code>metadata</code> under the same URI: <code>{"receipt": "eyJ…"}</code>. A reply Message also lists the URI in <code>extensions</code>. A Task has no <code>extensions</code> field in A2A 1.0, so there it goes in <code>metadata</code> only.</p>
 
-    <h2 id="code">5. In code</h2>
+    <h2 id="refusals">5. Refusals are records too</h2>
+    <p>A refused request gets an A2A error, and its <code>data</code> holds <code>{"code", "reason", "receipt"}</code> under the extension URI. When the sender's signatures check out but the request is refused (an action outside the grant, a changed message, a replay), the receiver signs a Receipt with <code>outcome: "denied"</code>, pointing at the envelope, intent and grant it checked. That receipt goes into the same chain as its <code>done</code> receipts. When the sender cannot be authenticated at all, the receiver may sign one, rate-limited, or just log it, so that strangers cannot make it sign without limit.</p>
+    <p>For streaming: an update that states a result someone can act on (a hold placed, a step completed) gets its own receipt in the chain. A pure progress update gets none.</p>
+    <p>A receipt proves who recorded what, and that the record was not changed afterwards. It does not prove the decision was right: that is checked against the grant and the hashes the receipt points to.</p>
+
+    <h2 id="code">6. In code</h2>
     ${codeBlock(
       `import {
   a2aMessageBody, attachToA2aMessage, checkA2aMessage, createEnvelope,
@@ -98,7 +103,7 @@ result = check_a2a_message(signed, resolve_key, seen=seen, audience=my_avow_id)`
       "python",
       "Python"
     )}
-    <p><strong>Working example:</strong> <a href="${config.repo}/tree/main/examples/a2a-booking" rel="noopener">examples/a2a-booking</a> runs a clinic agent and a hospital agent on your computer. It shows a booking with a signed receipt, and refusals for a changed message, a replay, an action outside the grant, a missing envelope and a fake card.</p>
+    <p><strong>Working example:</strong> <a href="${config.repo}/tree/main/examples/a2a-booking" rel="noopener">examples/a2a-booking</a> runs a clinic agent and a hospital agent on your computer. It shows a booking with a signed receipt, signed "denied" receipts for a changed message, a replay and an action outside the grant, unsigned refusals for a missing envelope and a fake card, and checks the whole receipt chain.</p>
     <p>On the receiving side, pass the sender's <em>domain</em> keys as <code>resolveKey</code> (for example <code>wellKnownResolver()</code>). Never build it from the card inside the message: the check verifies that card against the domain keys first.</p>
     <p>The helpers ship in <code>@avowprotocol/sdk</code> (from 0.3.0) and <code>avowprotocol</code> on PyPI (from 0.5.0). Tests in both languages check each other's messages. More: <a href="/developers/">developer guide</a>, <a href="/blog/avow-mcp-a2a-ap2/">how Avow, MCP, A2A and AP2 fit together</a>, <a href="/spec/">the spec</a>.</p>
 
