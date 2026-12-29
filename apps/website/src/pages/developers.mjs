@@ -15,7 +15,7 @@ const toc = [
   ["cli", "CLI"],
   ["python", "Python SDK"],
   ["guard", "Guard for browser and app agents"],
-  ["connectors", "LangChain and browser-use"],
+  ["connectors", "LangChain, OpenAI Agents and browser-use"],
   ["monitor", "Avow Monitor"],
   ["conformance", "Conformance"],
 ];
@@ -27,7 +27,7 @@ export default function developers() {
     <p class="eyebrow">Developers</p>
     <h1>Sign, send, verify, record</h1>
     <p class="lead">The TypeScript SDK <code>@avowprotocol/sdk</code>, the <code>avow</code> CLI and the <a href="#python">Python SDK <code>avowprotocol</code></a> cover the whole of Avow Core: the five objects, delegated grants, replay protection, duplicate detection and receipt chains. The Python package also has a <a href="#guard">guard</a> for agents that use browsers and apps.</p>
-    <p class="notice"><strong>Pre-release.</strong> The SDK tracks the ${config.specVersion} draft: it writes <code>avow/0.2</code> objects and accepts <code>avow/0.1</code> and <code>avow/0.2</code>. The packages are on npm (<code>@avowprotocol/sdk</code> 0.3.0, <code>@avowprotocol/mcp</code> 0.2.1, <code>@avowprotocol/cli</code> 0.3.1) and PyPI (<code>avowprotocol</code>, version 0.5.0), but argument and return shapes may still change before 1.0. Check the README in the <a href="${config.repo}" rel="noopener">repository</a> for the current state.</p>
+    <p class="notice"><strong>Pre-release.</strong> The SDK tracks the ${config.specVersion} draft: it writes <code>avow/0.2</code> objects and accepts <code>avow/0.1</code> and <code>avow/0.2</code>. The packages are on npm (<code>@avowprotocol/sdk</code> 0.3.0, <code>@avowprotocol/mcp</code> 0.2.1, <code>@avowprotocol/cli</code> 0.3.1) and PyPI (<code>avowprotocol</code>, version 0.6.0), but argument and return shapes may still change before 1.0. Check the README in the <a href="${config.repo}" rel="noopener">repository</a> for the current state.</p>
   </div>
 </header>
 
@@ -436,7 +436,7 @@ with sync_playwright() as p:
     <p>The Playwright adapter checks every main-frame navigation, including links, scripts and server redirects to another host. Each decision becomes a signed Receipt (spec §8) in the agent's own log, with screenshot <em>hashes</em> as evidence. Screenshots and typed text stay on the device. Any function an agent calls can be guarded the same way with <code>@guard.guarded("file.delete", ...)</code>.</p>
     <p>A guard only controls agents that act through it, so run the agent where the guard is its only way to act: its own browser profile, OS user or virtual machine. The action names (<code>browser.navigate:&lt;host&gt;</code>, <code>app.open:&lt;app&gt;</code>, <code>file.delete:&lt;label&gt;</code>, …) and the extra limits are a draft proposal for Avow 0.3: <a href="${config.repo}/blob/main/spec/proposals/AP-0001-computer-use-actions.md">AP-0001</a>. Comments welcome.</p>
 
-    <h2 id="connectors">Connectors: LangChain and browser-use</h2>
+    <h2 id="connectors">Connectors: LangChain, OpenAI Agents SDK and browser-use</h2>
     <p>Add the guard to an agent you already have. Each tool call or browser action becomes an Avow action, checked against the grant before it runs. Blocked actions don't run; the model receives <code>Blocked by Avow: &lt;code&gt;: &lt;reason&gt;</code> as the result and carries on. Tool arguments and typed text never go into receipts.</p>
     <h3>LangChain and LangGraph</h3>
     ${codeBlock(`pip install "avowprotocol[langchain]"`, "sh", "Terminal")}
@@ -449,6 +449,18 @@ tools = guard_tools(guard, [send_email, lookup_customer, pay_invoice, delete_rec
     "pay_invoice": lambda a: Action("payment.initiate", amount={"value": a["amount"], "currency": "INR"}),
 })
 agent = create_react_agent(llm, tools)   # tools you don't map become tool.<name>`, "python", "agent.py")}
+    <h3>OpenAI Agents SDK</h3>
+    ${codeBlock(`pip install "avowprotocol[openai-agents]"   # Python 3.10+, from avowprotocol 0.6.0`, "sh", "Terminal")}
+    ${codeBlock(`from agents import Agent, Runner
+from avow.integrations.openai_agents import guard_tools
+
+tools = guard_tools(guard, [send_email, lookup_customer, pay_invoice], actions={
+    "send_email": "message.send",
+    "lookup_customer": "data.read:crm",
+})
+agent = Agent(name="Clerk", instructions="...", tools=tools)
+result = await Runner.run(agent, "Email the March invoice to Asha")`, "python", "agent.py")}
+    <p>Works with function tools (<code>@function_tool</code>). Hosted tools such as web search run on OpenAI's servers, so there is nothing local to guard.</p>
     <h3>browser-use</h3>
     ${codeBlock(`pip install "avowprotocol[browser-use]"   # Python 3.11+, browser-use 1.0+`, "sh", "Terminal")}
     ${codeBlock(`from browser_use import Agent, Browser
@@ -527,14 +539,14 @@ MonitorLink(guard, "https://monitor.example.com", token=os.environ["AVOW_MONITOR
         "@type": "SoftwareSourceCode",
         name: "Avow Python SDK (avowprotocol)",
         description:
-          "Python SDK for the Avow trust protocol, a guard that enforces Avow Grants on agents (with LangChain and browser-use connectors, approvals, a kill switch and signed receipts) and the self-hosted Avow Monitor dashboard.",
+          "Python SDK for the Avow trust protocol, a guard that enforces Avow Grants on agents (with LangChain, OpenAI Agents SDK and browser-use connectors, approvals, a kill switch and signed receipts) and the self-hosted Avow Monitor dashboard.",
         codeRepository: `${config.repo}/tree/main/packages/python`,
         url: `${config.siteUrl}/developers/#python`,
         sameAs: "https://pypi.org/project/avowprotocol/",
         programmingLanguage: "Python",
         runtimePlatform: "Python 3.9+",
         license: "https://www.apache.org/licenses/LICENSE-2.0",
-        version: "0.5.0",
+        version: "0.6.0",
         author: { "@type": "Organization", name: "The Avow contributors", url: config.github },
         creator: { "@type": "Organization", name: "SharyX", url: "https://sharyx.com" },
       },
