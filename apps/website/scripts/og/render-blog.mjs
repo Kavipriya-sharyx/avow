@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, writeFileSync, mkdirSync, mkdtempSync, rmSyn
 import { execFileSync } from "node:child_process";
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const chrome = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -30,7 +30,7 @@ ${brand}<div class="u">avowprotocol.dev/blog</div>
 <div class="p">${tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div></div></body></html>`;
   const page = join(tmp, `${slug}.html`);
   writeFileSync(page, html);
-  execFileSync(chrome, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--window-size=1200,630", `--screenshot=${join(out, slug + ".png")}`, `file://${page}`], { stdio: "ignore" });
+  execFileSync(chrome, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--window-size=1200,630", `--screenshot=${join(out, slug + ".png")}`, pathToFileURL(page).href], { stdio: "ignore" });
   console.log(`og/blog/${slug}.png`);
 }
 rmSync(tmp, { recursive: true, force: true });

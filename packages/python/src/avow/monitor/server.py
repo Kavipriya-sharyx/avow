@@ -4,6 +4,7 @@ Guards:     POST /api/v1/sync            Authorization: Bearer <ingest token>
 Dashboard:  GET  /                       sign in with the admin token
             GET  /api/v1/overview        totals for today, agents, latest alerts
             GET  /api/v1/receipts        ?agent=&outcome=&before=
+            GET  /api/v1/receipts.csv    ?agent=&outcome=&from=&to=  (newest 50,000 rows at most)
             POST /api/v1/agents/stop     {"agent", "reason"}   (header X-Avow: 1)
             POST /api/v1/agents/resume   {"agent"}             (header X-Avow: 1)
             POST /api/v1/agents/recheck  {"agent"}             (header X-Avow: 1)
@@ -11,8 +12,10 @@ Health:     GET  /health
 """
 from __future__ import annotations
 
+import csv
 import hashlib
 import hmac
+import io
 import json
 import secrets
 import threading
@@ -31,6 +34,41 @@ SESSION_SECONDS = 12 * 3600
 
 def _digest(token: str) -> bytes:
     return hashlib.sha256(token.encode("utf-8")).digest()
+
+
+OUTCOMES = ("done", "denied", "failed", "cancelled", "duplicate")
+
+
+def _epoch(value: Optional[str]) -> Optional[int]:
+    return int(value) if value and value.isdigit() else None
+
+
+def _csv_cell(value: Any) -> str:
+    text = "" if value is None else str(value)
+    # A cell starting with one of these is a formula to Excel and Sheets (CSV injection).
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+# Most rows one CSV download returns (newest first). Use from= and to= to export older rows.
+CSV_MAX_ROWS = 50_000
+
+
+def receipts_csv(rows: List[Dict[str, Any]]) -> str:
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["time", "agent", "action", "result", "code", "reason", "target", "seq"])
+    for row in rows:
+        writer.writerow([
+            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["at"])),
+            _csv_cell(row.get("agent_name") or row.get("agent")),
+            _csv_cell(row.get("action")),
+            _csv_cell(row.get("outcome")),
+            _csv_cell(row.get("code")),
+            _csv_cell(row.get("reason")),
+            _csv_cell(row.get("target")),
+            row.get("seq"),
+        ])
+    return out.getvalue()
 
 
 class MonitorServer:
@@ -184,8 +222,28 @@ class MonitorServer:
                     if not self._admin():
                         return
                     before = int(q["before"]) if q.get("before", "").isdigit() else None
-                    outcome = q.get("outcome") if q.get("outcome") in ("done", "denied", "failed", "cancelled", "duplicate") else None
+                    outcome = q.get("outcome") if q.get("outcome") in OUTCOMES else None
                     return self._json(200, {"receipts": srv.monitor.store.receipts(agent=q.get("agent") or None, outcome=outcome, before=before, limit=100)})
+                if url.path == "/api/v1/receipts.csv":
+                    if not self._admin():
+                        return
+                    # Capped so one click cannot load a huge database into memory: newest rows first,
+                    # one extra row fetched to tell whether the export was cut short.
+                    cap = CSV_MAX_ROWS
+                    rows = srv.monitor.store.receipts(
+                        agent=q.get("agent") or None,
+                        outcome=q.get("outcome") if q.get("outcome") in OUTCOMES else None,
+                        limit=cap + 1,
+                        max_limit=cap + 1,
+                        since=_epoch(q.get("from")),
+                        until=_epoch(q.get("to")),
+                    )
+                    truncated = len(rows) > cap
+                    headers = {"Content-Disposition": 'attachment; filename="receipts.csv"'}
+                    if truncated:
+                        rows = rows[:cap]
+                        headers["X-Avow-Truncated"] = f"newest {cap} rows; narrow the dates with from= and to= for the rest"
+                    return self._send(200, receipts_csv(rows).encode("utf-8"), "text/csv; charset=utf-8", headers)
                 return self._json(404, {"error": "not_found"})
 
             def do_POST(self) -> None:

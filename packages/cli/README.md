@@ -13,7 +13,14 @@ avow chain verify receipts.txt --card mira-card.jwt
 avow tool hash tool.json                                  # description_hash for a card's tools list
 avow tool check tool.json --card crm-tools.jwt --server https://mcp.example/crm
 avow hash grant.jwt
+
+# verify codes for calls (CLI 0.3.0+): sign + register an intent in one step, valid for --minutes (max 7 days)
+avow code new --key mira.private.jwk.json --to +447700900123 --purpose appointment --minutes 30
+avow code history --key mira.private.jwk.json             # your agent's codes: status, checks, reports (private)
 ```
+
+`code new` and `code history` talk to https://avowprotocol.dev unless you pass `--registry <url>`.
+An expired code is never renewed: run `code new` again for the next call. For demos, use the permanent demo code `000000`.
 
 Exit codes: `0` valid, `1` invalid or failed, `2` usage error. Add `--json` for machine-readable output.
 

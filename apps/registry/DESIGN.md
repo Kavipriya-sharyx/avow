@@ -17,6 +17,7 @@ An open-source service that anyone can run. avowprotocol.dev runs a public insta
 | GET | `/api/v1/cards/:id` | public | Card, level and status |
 | GET | `/api/v1/agents?domain=&number=` | public | Search |
 | POST | `/api/v1/intents` | the intent's signature (the agent's key from its registered card) | Store the intent and return `{ code, verify_url, expires_at }` |
+| GET | `/api/v1/codes?limit=&before=` | `Authorization: Avow <request>`: a JWS (`typ` `avow-request+jwt`) signed with the agent key, `aud` = the registry URL, lives ≤ 5 min, single use (see `src/requests.ts`) | The agent's own code history, newest first: code, status, purpose, masked number, created/expires, lookups, reports. Private to the agent's owner. |
 | GET | `/api/v1/verify/code/:code` | public, rate-limited | Plain-language result: who, for whom, why, what it may do, level, valid/expired/revoked |
 | POST | `/api/v1/verify` | public | `{ jws }`: verify any Avow object and explain it |
 | POST | `/api/v1/revocations` | signed by the original issuer | Revoke by `jti` |

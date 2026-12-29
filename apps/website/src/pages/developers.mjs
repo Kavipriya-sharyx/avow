@@ -9,11 +9,14 @@ const toc = [
   ["send", "5. Send an action"],
   ["receive", "6. Receive and check"],
   ["receipts", "7. Receipts"],
+  ["verify-codes", "Verify codes for calls"],
   ["delegation", "Delegated grants"],
   ["a2a-mcp", "A2A and MCP"],
   ["cli", "CLI"],
   ["python", "Python SDK"],
   ["guard", "Guard for browser and app agents"],
+  ["connectors", "LangChain, OpenAI Agents and browser-use"],
+  ["monitor", "Avow Monitor"],
   ["conformance", "Conformance"],
 ];
 
@@ -24,7 +27,7 @@ export default function developers() {
     <p class="eyebrow">Developers</p>
     <h1>Sign, send, verify, record</h1>
     <p class="lead">The TypeScript SDK <code>@avowprotocol/sdk</code>, the <code>avow</code> CLI and the <a href="#python">Python SDK <code>avowprotocol</code></a> cover the whole of Avow Core: the five objects, delegated grants, replay protection, duplicate detection and receipt chains. The Python package also has a <a href="#guard">guard</a> for agents that use browsers and apps.</p>
-    <p class="notice"><strong>Pre-release.</strong> The SDK tracks the ${config.specVersion} draft: it writes <code>avow/0.2</code> objects and accepts <code>avow/0.1</code> and <code>avow/0.2</code>. The packages are on npm (<code>@avowprotocol/sdk</code>, <code>@avowprotocol/cli</code>, <code>@avowprotocol/mcp</code>) and PyPI (<code>avowprotocol</code>), version 0.2.0, but argument and return shapes may still change before 1.0. Check the README in the <a href="${config.repo}" rel="noopener">repository</a> for the current state.</p>
+    <p class="notice"><strong>Pre-release.</strong> The SDK tracks the ${config.specVersion} draft: it writes <code>avow/0.2</code> objects and accepts <code>avow/0.1</code> and <code>avow/0.2</code>. The packages are on npm (<code>@avowprotocol/sdk</code> 0.3.0, <code>@avowprotocol/mcp</code> 0.2.1, <code>@avowprotocol/cli</code> 0.3.1) and PyPI (<code>avowprotocol</code>, version 0.6.0), but argument and return shapes may still change before 1.0. Check the README in the <a href="${config.repo}" rel="noopener">repository</a> for the current state.</p>
   </div>
 </header>
 
@@ -232,6 +235,27 @@ const report = await verifyReceiptChain(allReceipts, { resolveKey });`,
     )}
     <p>Publish the latest receipt hash of each log (the log head) to a registry periodically, so anyone can show the history wasn't rewritten.</p>
 
+    <h2 id="verify-codes">Verify codes for calls and messages</h2>
+    <p>When your agent calls or messages a person, register its intent with the registry and get a 6-digit code to say or send. The person enters it at <a href="/v/">avowprotocol.dev/v</a> and sees who is calling, why, and for whom.</p>
+    <ul>
+      <li><strong>You choose how long a code is valid.</strong> It is valid until the intent's <code>exp</code>: set it when you sign the intent, from one minute up to 7 days. For a phone call, 15 to 60 minutes is usual.</li>
+      <li><strong>An expired code is never renewed.</strong> A code proves one contact, now. For the next call, sign a new intent and get a new code. That is one step with the CLI below.</li>
+      <li><strong>For demos and tests</strong> use the permanent demo code <a href="/v/?code=000000"><code>000 000</code></a>. It always shows a fictional agent and never expires.</li>
+    </ul>
+    ${codeBlock(
+      `# one step: sign the intent with the agent key, register it, print the code (CLI 0.3.0 or later)
+npx @avowprotocol/cli code new --key mira.private.jwk.json \\
+    --to +447700900123 --purpose appointment --minutes 30 \\
+    --text "Confirming your appointment on Friday."
+
+# your agent's codes: status, created, valid until, checks and reports
+npx @avowprotocol/cli code history --key mira.private.jwk.json`,
+      "sh",
+      "Terminal"
+    )}
+    <p>Over HTTP: <code>POST /api/v1/intents</code> with <code>{"jws": "&lt;signed intent&gt;"}</code> returns <code>{code, spoken, verify_url, expires_at}</code>. The agent's Agent Card must be registered first.</p>
+    <p><strong>Code history is private.</strong> <code>GET /api/v1/codes?limit=50</code> lists the agent's codes (kept 90 days after they end) with <code>status</code>, <code>created_at</code>, <code>expires_at</code>, <code>lookups</code> and <code>reports</code>. Only the agent's owner can read it: send <code>Authorization: Avow &lt;request&gt;</code>, a JWS signed with the agent key with header <code>{"alg": "EdDSA", "typ": "avow-request+jwt", "kid", "iss"}</code> and payload <code>{"iss": "&lt;agent id&gt;", "aud": "https://avowprotocol.dev", "iat", "exp", "jti"}</code>. It may live at most 5 minutes and works once. Page with <code>?before=&lt;next_before&gt;</code>.</p>
+
     <h2 id="delegation">Delegated grants</h2>
     <p>Only an agent whose grant includes <code>agent.delegate</code> (or <code>agent.*</code>) can pass part of its grant to another agent; otherwise the chain fails with <code>delegation_not_allowed</code>. The child does not need <code>agent.delegate</code> unless it delegates further. The child grant's <code>iss</code> is the parent's <code>sub</code>, its <code>parent</code> is the parent's hash, and it can only narrow: fewer scopes, stricter limits, earlier expiry. Chains travel leaf first.</p>
     ${codeBlock(
@@ -248,24 +272,32 @@ const chainResult = await verifyGrantChain(chain, { resolveKey, card });
     <h2 id="a2a-mcp">A2A and MCP</h2>
     <p>Avow rides inside existing agent protocols instead of replacing them.</p>
     <h3>A2A</h3>
-    <p>Link your Avow card from your A2A agent card, and send the Avow objects in each message's metadata.</p>
+    <p>Declare the Avow extension in your A2A 1.0 agent card, and send the Avow objects in each message's metadata under the extension URI. The SDKs do this for you: <code>withA2aExtension</code>, <code>attachToA2aMessage</code>, <code>checkA2aMessage</code> and <code>attachA2aReceipt</code> (Python: <code>with_a2a_extension</code>, <code>attach_to_a2a_message</code>, <code>check_a2a_message</code>, <code>attach_a2a_receipt</code>). Full format: <a href="/ext/a2a/v1/">Avow A2A extension</a>.</p>
     ${jsonBlock(
       {
         name: "Northwind front desk",
-        extensions: {
-          avow: {
-            card: "https://northwind-clinic.example/.well-known/avow/agents/frontdesk.jwt",
-            hash: "sha256:…",
-          },
+        capabilities: {
+          extensions: [
+            {
+              uri: "https://avowprotocol.dev/ext/a2a/v1",
+              required: false,
+              params: {
+                id: "avow:northwind-clinic.example:agent:frontdesk",
+                card: "https://northwind-clinic.example/.well-known/avow/agents/frontdesk.jwt",
+              },
+            },
+          ],
         },
       },
       "A2A agent card (excerpt)"
     )}
     ${jsonBlock(
       {
-        role: "agent",
-        parts: [{ kind: "text", text: "Request a slot on 3 Dec, morning." }],
-        metadata: { avow: { envelope: "eyJ…", intent: "eyJ…", grant: "eyJ…" } },
+        messageId: "msg-1",
+        role: "ROLE_USER",
+        parts: [{ text: "Request a slot on 3 Dec, morning." }],
+        extensions: ["https://avowprotocol.dev/ext/a2a/v1"],
+        metadata: { "https://avowprotocol.dev/ext/a2a/v1": { envelope: "eyJ…", intent: "eyJ…", grants: ["eyJ…"] } },
       },
       "A2A message (excerpt)"
     )}
@@ -331,6 +363,8 @@ npx avow verify <jws>                 # verify any Avow object
 npx avow chain verify <file>          # verify a receipt chain
 npx avow grant verify-chain <file>    # verify a delegated grant chain
 npx avow tool hash <tool.json>        # description_hash for a card's tools list
+npx avow code new --key ... --to ... --purpose ... --minutes 30   # verify code in one step
+npx avow code history --key ...      # your agent's codes (private)
 npx avow --help                       # options for each command`,
       "sh",
       "Terminal"
@@ -402,6 +436,48 @@ with sync_playwright() as p:
     <p>The Playwright adapter checks every main-frame navigation, including links, scripts and server redirects to another host. Each decision becomes a signed Receipt (spec §8) in the agent's own log, with screenshot <em>hashes</em> as evidence. Screenshots and typed text stay on the device. Any function an agent calls can be guarded the same way with <code>@guard.guarded("file.delete", ...)</code>.</p>
     <p>A guard only controls agents that act through it, so run the agent where the guard is its only way to act: its own browser profile, OS user or virtual machine. The action names (<code>browser.navigate:&lt;host&gt;</code>, <code>app.open:&lt;app&gt;</code>, <code>file.delete:&lt;label&gt;</code>, …) and the extra limits are a draft proposal for Avow 0.3: <a href="${config.repo}/blob/main/spec/proposals/AP-0001-computer-use-actions.md">AP-0001</a>. Comments welcome.</p>
 
+    <h2 id="connectors">Connectors: LangChain, OpenAI Agents SDK and browser-use</h2>
+    <p>Add the guard to an agent you already have. Each tool call or browser action becomes an Avow action, checked against the grant before it runs. Blocked actions don't run; the model receives <code>Blocked by Avow: &lt;code&gt;: &lt;reason&gt;</code> as the result and carries on. Tool arguments and typed text never go into receipts.</p>
+    <h3>LangChain and LangGraph</h3>
+    ${codeBlock(`pip install "avowprotocol[langchain]"`, "sh", "Terminal")}
+    ${codeBlock(`from avow.guard import Action
+from avow.integrations.langchain import guard_tools
+
+tools = guard_tools(guard, [send_email, lookup_customer, pay_invoice, delete_records], actions={
+    "send_email": "message.send",
+    "lookup_customer": "data.read:crm",
+    "pay_invoice": lambda a: Action("payment.initiate", amount={"value": a["amount"], "currency": "INR"}),
+})
+agent = create_react_agent(llm, tools)   # tools you don't map become tool.<name>`, "python", "agent.py")}
+    <h3>OpenAI Agents SDK</h3>
+    ${codeBlock(`pip install "avowprotocol[openai-agents]"   # Python 3.10+, from avowprotocol 0.6.0`, "sh", "Terminal")}
+    ${codeBlock(`from agents import Agent, Runner
+from avow.integrations.openai_agents import guard_tools
+
+tools = guard_tools(guard, [send_email, lookup_customer, pay_invoice], actions={
+    "send_email": "message.send",
+    "lookup_customer": "data.read:crm",
+})
+agent = Agent(name="Clerk", instructions="...", tools=tools)
+result = await Runner.run(agent, "Email the March invoice to Asha")`, "python", "agent.py")}
+    <p>Works with function tools (<code>@function_tool</code>). Hosted tools such as web search run on OpenAI's servers, so there is nothing local to guard.</p>
+    <h3>browser-use</h3>
+    ${codeBlock(`pip install "avowprotocol[browser-use]"   # Python 3.11+, browser-use 1.0+`, "sh", "Terminal")}
+    ${codeBlock(`from browser_use import Agent, Browser
+from avow.integrations.browser_use import allowed_domains, guard_browser
+
+browser = guard_browser(guard, Browser("chromium", allowed_domains=allowed_domains(guard)))
+Agent("Download last month's invoices from the CRM", llm=llm, browser=browser).run_sync()`, "python", "agent.py")}
+    <p>Page actions map to <code>browser.navigate:&lt;host&gt;</code>, <code>browser.click:&lt;host&gt;</code>, <code>browser.type:&lt;host&gt;</code>, <code>browser.submit:&lt;host&gt;</code> and <code>browser.upload:&lt;host&gt;</code>. Pages the agent reaches by a link, redirect or script on a host the grant does not allow are recorded, alerted and reset to a blank page. browser-use runs model-written Python and is not a sandbox; the <a href="${config.repo}/blob/main/packages/python/src/avow/integrations/browser_use.py">module documentation</a> lists the limits. Walkthrough: <a href="/blog/guard-langchain-and-browser-use-agents/">Put your LangChain and browser-use agents behind rules you set once</a>.</p>
+
+    <h2 id="monitor">Avow Monitor</h2>
+    <p>A self-hosted dashboard for every guarded agent, in the same Python package. Guards send their signed receipts to it; it checks every signature and that no receipt is missing or changed, shows today's activity, blocked actions and alerts per agent, emails alerts, and has a <strong>Stop</strong> button per agent that takes effect within seconds. It runs on your own server: nothing goes to avowprotocol.dev.</p>
+    ${codeBlock(`export AVOW_MONITOR_ADMIN_TOKEN=...   # dashboard password, 16+ characters
+export AVOW_MONITOR_INGEST_TOKEN=...  # key the guards use, 16+ characters
+avow-monitor --trust trust.json       # operator keys you trust; email alerts via AVOW_MONITOR_SMTP_*`, "sh", "Terminal")}
+    ${codeBlock(`from avow.guard import MonitorLink
+MonitorLink(guard, "https://monitor.example.com", token=os.environ["AVOW_MONITOR_INGEST_TOKEN"]).start()`, "python", "agent.py")}
+
     <h2 id="conformance">Conformance</h2>
     <p>An implementation is <strong>Avow Core ${config.specVersion} conformant</strong> when it can:</p>
     <ol>
@@ -440,7 +516,7 @@ with sync_playwright() as p:
         programmingLanguage: "TypeScript",
         runtimePlatform: "Node.js 20+, Deno, Bun, Cloudflare Workers, browsers",
         license: "https://www.apache.org/licenses/LICENSE-2.0",
-        version: "0.2.0",
+        version: "0.3.0",
         author: { "@type": "Organization", name: "The Avow contributors", url: config.github },
         creator: { "@type": "Organization", name: "SharyX", url: "https://sharyx.com" },
       },
@@ -453,7 +529,7 @@ with sync_playwright() as p:
         applicationCategory: "DeveloperApplication",
         operatingSystem: "Node.js 20+",
         installUrl: "https://www.npmjs.com/package/@avowprotocol/mcp",
-        softwareVersion: "0.2.0",
+        softwareVersion: "0.2.1",
         license: "https://www.apache.org/licenses/LICENSE-2.0",
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         publisher: { "@id": `${config.siteUrl}/#org` },
@@ -463,14 +539,14 @@ with sync_playwright() as p:
         "@type": "SoftwareSourceCode",
         name: "Avow Python SDK (avowprotocol)",
         description:
-          "Python SDK for the Avow trust protocol, plus a guard that enforces Avow Grants on agents that use browsers and apps, with approvals, a kill switch, alerts and signed receipts.",
+          "Python SDK for the Avow trust protocol, a guard that enforces Avow Grants on agents (with LangChain, OpenAI Agents SDK and browser-use connectors, approvals, a kill switch and signed receipts) and the self-hosted Avow Monitor dashboard.",
         codeRepository: `${config.repo}/tree/main/packages/python`,
         url: `${config.siteUrl}/developers/#python`,
         sameAs: "https://pypi.org/project/avowprotocol/",
         programmingLanguage: "Python",
         runtimePlatform: "Python 3.9+",
         license: "https://www.apache.org/licenses/LICENSE-2.0",
-        version: "0.2.0",
+        version: "0.6.0",
         author: { "@type": "Organization", name: "The Avow contributors", url: config.github },
         creator: { "@type": "Organization", name: "SharyX", url: "https://sharyx.com" },
       },

@@ -1,0 +1,20 @@
+[
+  {"name": "good first issue", "color": "7057ff", "description": "Small, well-described task for a first contribution"},
+  {"name": "help wanted", "color": "008672", "description": "Bigger task where help is very welcome"},
+  {"name": "bug", "color": "d73a4a", "description": "Something does not work as documented"},
+  {"name": "enhancement", "color": "a2eeef", "description": "New feature or improvement"},
+  {"name": "triage", "color": "fbca04", "description": "Needs a first look from a maintainer"},
+  {"name": "proposal", "color": "5319e7", "description": "Avow Proposal: a spec change (14-day comment period)"},
+  {"name": "use-case", "color": "0e8a16", "description": "A real-world use case"},
+  {"name": "built-with-avow", "color": "1d76db", "description": "Projects built with Avow"},
+  {"name": "python", "color": "3572a5", "description": "Python SDK, guard, monitor"},
+  {"name": "typescript", "color": "3178c6", "description": "TypeScript SDK, CLI, MCP server, registry"},
+  {"name": "guard", "color": "c5def5", "description": "avow.guard"},
+  {"name": "monitor", "color": "c5def5", "description": "Avow Monitor dashboard"},
+  {"name": "connector", "color": "bfdadc", "description": "Connector for an agent framework"},
+  {"name": "sdk", "color": "bfd4f2", "description": "SDK for another language"},
+  {"name": "conformance", "color": "d4c5f9", "description": "Conformance test vectors"},
+  {"name": "docs", "color": "0075ca", "description": "Documentation and tutorials"},
+  {"name": "translation", "color": "f9d0c4", "description": "Website and docs in other languages"},
+  {"name": "website", "color": "e4e669", "description": "avowprotocol.dev"}
+]

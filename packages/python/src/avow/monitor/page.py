@@ -52,7 +52,7 @@ DASHBOARD_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8"><
 <tbody id="alerts"></tbody></table></div></section>
 <section aria-labelledby="h-act"><h2 id="h-act">Activity</h2>
 <div class="row"><label for="fa">Agent</label><select id="fa"><option value="">All agents</option></select>
-<label for="fo">Result</label><select id="fo"><option value="">All</option><option value="done">Allowed</option><option value="denied">Blocked</option><option value="failed">Failed</option></select></div>
+<label for="fo">Result</label><select id="fo"><option value="">All</option><option value="done">Allowed</option><option value="denied">Blocked</option><option value="failed">Failed</option></select><button id="csv" type="button">Download CSV</button></div>
 <div class="box"><table><thead><tr><th>When</th><th>Agent</th><th>Action</th><th>Result</th><th>Details</th></tr></thead><tbody id="act"></tbody></table></div>
 <div class="row" style="margin-top:10px"><button id="more" type="button">Show older</button></div></section>
 </main>
@@ -106,13 +106,15 @@ function rows(list,append){var tb=document.getElementById('act');if(!append)tb.t
   var k=RESULT[x.outcome]||[x.outcome,'grey'];var c=el('td');c.appendChild(badge(k[0],k[1]));if(x.confirmed)c.appendChild(el('small',null,'approved by a person'));r.appendChild(c);
   r.appendChild(td([x.code,x.reason].filter(Boolean).join(': ')));tb.appendChild(r);oldest=x.at;});
  document.getElementById('more').hidden=list.length<100;}
-function activity(append){var q='?agent='+encodeURIComponent(document.getElementById('fa').value)+'&outcome='+encodeURIComponent(document.getElementById('fo').value)+(append&&oldest?'&before='+oldest:'');
+function activityQuery(){return '?agent='+encodeURIComponent(document.getElementById('fa').value)+'&outcome='+encodeURIComponent(document.getElementById('fo').value);}
+function activity(append){var q=activityQuery()+(append&&oldest?'&before='+oldest:'');
  return api('/api/v1/receipts'+q).then(function(d){rows(d.receipts,append);});}
 function load(){return api('/api/v1/overview').then(function(d){tiles(d.today);agents(d.agents,d.now);alerts(d.alerts);
  var m=document.getElementById('mail');m.className='note'+(d.email&&d.email.last_error?' err':'');
  m.textContent=d.email?(d.email.last_error?'Email alerts are failing: '+d.email.last_error:'Email alerts go to '+d.email.to.join(', ')+'.'):'Email alerts are off (set the SMTP settings to turn them on).';
  document.getElementById('upd').textContent='Updated '+new Date().toLocaleTimeString();}).then(function(){if(!oldest||document.getElementById('act').children.length<=100)return activity(false);});}
 document.getElementById('fa').onchange=document.getElementById('fo').onchange=function(){oldest=null;activity(false);};
+document.getElementById('csv').onclick=function(){location.href='/api/v1/receipts.csv'+activityQuery();};
 document.getElementById('more').onclick=function(){activity(true);};
 document.getElementById('out').onclick=function(){fetch('/logout',{method:'POST'}).then(function(){location.reload();});};
 load();setInterval(function(){if(!document.hidden)load();},10000);

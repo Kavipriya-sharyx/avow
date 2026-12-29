@@ -1,0 +1,34 @@
+name: Feature or connector request
+description: A new feature, an SDK for another language, or a connector for an agent framework.
+labels: ["enhancement", "triage"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of request?
+      options:
+        - New feature in an existing SDK / tool
+        - Connector for an agent framework (CrewAI, OpenAI Agents SDK, Google ADK, Stagehand, ...)
+        - SDK for another language (Go, Java/Kotlin, C#, Rust, Swift, ...)
+        - Website / documentation
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How it could work. Code sketches welcome.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I'd like to build this myself (a maintainer will help you get started)

@@ -451,3 +451,23 @@ def test_well_known_resolver(world):
         well_known_resolver(down)(IDS["principal"], "k")
     assert err.value.code == "key_fetch_failed"
     assert well_known_resolver(lambda u, h: (500, b""), agent_cards=False)("bad id", "k") is None
+
+
+def test_resolvers_refuse_non_public_hosts():
+    seen = []
+
+    def spy(url, headers):
+        seen.append(url)
+        return 200, b'{"keys": [], "revoked": []}'
+
+    for id in ("avow:169.254.169.254:org:x", "avow:localhost:org:x", "avow:db.internal:org:x", "avow:0x7f.1:org:x"):
+        for call in (lambda: well_known_resolver(spy)(id, "k"), lambda: avow.well_known_card_resolver(spy)(id),
+                     lambda: avow.well_known_revocations(spy)(id, "j")):
+            with pytest.raises(AvowError) as err:
+                call()
+            assert err.value.code == "key_fetch_failed"
+    assert seen == []
+    assert avow.is_fetchable_domain("voiceops.example")
+    # Local development keeps working through an explicit URL override (§3.1).
+    well_known_resolver(spy, url_for=lambda d: "http://localhost:8080/jwks.json", agent_cards=False)("avow:localhost:org:x", "k")
+    assert seen == ["http://localhost:8080/jwks.json"]

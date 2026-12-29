@@ -38,7 +38,8 @@ describe('avow keygen', () => {
     expect(priv).toMatchObject({ kty: 'OKP', crv: 'Ed25519', iss: 'avow:example.com:org:example' });
     expect(pub.d).toBeUndefined();
     expect(pub.kid).toBe(priv.kid);
-    expect((await stat(join(dir, 'example.private.jwk.json'))).mode & 0o777).toBe(0o600);
+    // Windows has no Unix file modes: there the private key is protected by the user's folder permissions.
+    if (process.platform !== 'win32') expect((await stat(join(dir, 'example.private.jwk.json'))).mode & 0o777).toBe(0o600);
     expect(text()).toContain('https://example.com/.well-known/avow/jwks.json');
     expect(await avow('keygen', '--iss', 'avow:example.com:org:example')).toBe(2);
     expect(err.join()).toContain('already exists');
@@ -189,5 +190,53 @@ describe('usage', () => {
     expect(text()).toContain('avow keygen');
     expect(await avow('frobnicate')).toBe(2);
     expect(await avow('verify', '--bogus')).toBe(2);
+  });
+});
+
+describe('avow code', () => {
+  const part = (jws: string, i: number) => JSON.parse(Buffer.from(jws.split('.')[i] ?? '', 'base64url').toString());
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const reg = (answer: (url: string, init?: RequestInit) => unknown, status = 201): Io => ({
+    ...io(),
+    fetch: (async (url: string, init?: RequestInit) => { calls.push({ url, init }); return new Response(JSON.stringify(answer(url, init)), { status }); }) as unknown as typeof fetch,
+  });
+  beforeEach(async () => { calls.length = 0; await avow('keygen', '--iss', 'avow:example.com:agent:mira'); out.length = 0; });
+
+  it('code new signs an intent valid for --minutes and registers it', async () => {
+    const t = 1_900_000_000;
+    const code = await run(['code', 'new', '--key', 'mira.private.jwk.json', '--to', '+91 98765 43210', '--purpose', 'appointment', '--minutes', '15',
+      '--text', 'Your visit tomorrow', '--registry', 'https://reg.example/', '--now', String(t)],
+    reg(() => ({ code: '482913', spoken: '482 913', verify_url: 'https://reg.example/v/482913', expires_at: t + 900 })));
+    expect(code).toBe(0);
+    expect(calls[0]!.url).toBe('https://reg.example/api/v1/intents');
+    const jws = JSON.parse(String(calls[0]!.init?.body)).jws;
+    const payload = part(jws, 1);
+    expect(payload).toMatchObject({ iss: 'avow:example.com:agent:mira', purpose: 'appointment', purpose_text: 'Your visit tomorrow', channel: 'voice', to: { type: 'tel', value: '+919876543210' } });
+    expect(payload.exp - payload.iat).toBe(900);
+    expect(text()).toContain('482 913');
+    expect(text()).toContain('reg.example/v');
+  });
+
+  it('code new checks its options and reports registry refusals', async () => {
+    expect(await avow('code', 'new', '--key', 'mira.private.jwk.json', '--to', '12345', '--purpose', 'appointment')).toBe(2);
+    expect(await avow('code', 'new', '--key', 'mira.private.jwk.json', '--to', '+919876543210', '--purpose', 'appointment', '--minutes', '20000')).toBe(2);
+    expect(await run(['code', 'new', '--key', 'mira.private.jwk.json', '--to', '+919876543210', '--purpose', 'appointment'],
+      reg(() => ({ error: 'unknown_agent', detail: 'register the Agent Card first' }), 404))).toBe(1);
+    expect(err.join('\n')).toContain('unknown_agent');
+  });
+
+  it('code history sends a short-lived request signed by the agent key and prints the codes', async () => {
+    const code = await run(['code', 'history', '--key', 'mira.private.jwk.json', '--registry', 'https://reg.example'], reg(() => ({
+      agent: { id: 'avow:example.com:agent:mira', name: 'Mira' }, next_before: null,
+      codes: [{ code: '482913', status: 'expired', purpose: 'appointment', to_hint: '+9198•••••210', created_at: 1_900_000_000, expires_at: 1_900_000_900, lookups: 2, reports: 1 }],
+    }), 200));
+    expect(code).toBe(0);
+    const auth = String((calls[0]!.init?.headers as Record<string, string>).authorization);
+    expect(auth).toMatch(/^Avow /);
+    expect(part(auth.slice(5), 0)).toMatchObject({ alg: 'EdDSA', typ: 'avow-request+jwt', iss: 'avow:example.com:agent:mira' });
+    const claims = part(auth.slice(5), 1);
+    expect(claims.aud).toBe('https://reg.example');
+    expect(claims.exp - claims.iat).toBeLessThanOrEqual(300);
+    expect(text()).toMatch(/482913\s+expired/);
   });
 });

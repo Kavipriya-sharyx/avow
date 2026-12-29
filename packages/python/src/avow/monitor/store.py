@@ -123,7 +123,8 @@ class MonitorStore:
                 self._db.execute("ROLLBACK")
                 raise
 
-    def receipts(self, agent: Optional[str] = None, outcome: Optional[str] = None, limit: int = 100, before: Optional[int] = None) -> List[Dict[str, Any]]:
+    def receipts(self, agent: Optional[str] = None, outcome: Optional[str] = None, limit: Optional[int] = 100, before: Optional[int] = None,
+                 since: Optional[int] = None, until: Optional[int] = None, max_limit: int = 500) -> List[Dict[str, Any]]:
         sql = "SELECT r.agent, a.name AS agent_name, r.seq, r.at, r.action, r.outcome, r.code, r.target, r.reason, r.confirmed FROM receipts r JOIN agents a ON a.id = r.agent WHERE 1=1"
         args: list = []
         if agent:
@@ -135,8 +136,16 @@ class MonitorStore:
         if before:
             sql += " AND r.at < ?"
             args.append(before)
-        sql += " ORDER BY r.at DESC, r.seq DESC LIMIT ?"
-        args.append(max(1, min(limit, 500)))
+        if since:
+            sql += " AND r.at >= ?"
+            args.append(since)
+        if until:
+            sql += " AND r.at < ?"
+            args.append(until)
+        sql += " ORDER BY r.at DESC, r.seq DESC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            args.append(max(1, min(limit, max_limit)))
         return [dict(r) for r in self._q(sql, tuple(args))]
 
     def receipt_jws(self, agent: str) -> List[str]:

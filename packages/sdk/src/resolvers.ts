@@ -7,6 +7,37 @@ import { verify } from './verify.js';
 
 type FetchLike = typeof fetch;
 
+const FETCH_TIMEOUT_MS = 10_000;
+const MAX_FETCH_BYTES = 256 * 1024;
+
+/**
+ * True when `domain` (from an Avow ID) is a public DNS name the default resolvers may fetch from.
+ * Refuses IP literals (WHATWG URL parsing treats a numeric or 0x-hex last label as IPv4), single-label
+ * names such as `localhost`, and local-only suffixes, so a forged ID cannot point a verifier at its own network.
+ * shortcut: a public name that resolves to a private IP still passes; pin DNS in the fetch layer if that matters.
+ */
+export function isFetchableDomain(domain: string): boolean {
+  const labels = domain.toLowerCase().split('.');
+  if (labels.length < 2) return false;
+  if (/^(0x[0-9a-f]*|[0-9]+)$/.test(labels[labels.length - 1]!)) return false;
+  return !/\.(localhost|local|internal|lan|home\.arpa)$/.test(domain.toLowerCase());
+}
+
+function assertFetchable(domain: string, customUrl: boolean): void {
+  if (!customUrl && !isFetchableDomain(domain)) {
+    throw new AvowError('key_fetch_failed', `refusing to fetch from ${domain}: not a public DNS name`);
+  }
+}
+
+/** GET with no redirects (§3.2: keys come from the domain itself), a timeout and a size limit. */
+async function safeGet(doFetch: FetchLike, url: string, headers?: Record<string, string>): Promise<Response> {
+  const res = await doFetch(url, { ...(headers ? { headers } : {}), redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  // shortcut: trusts Content-Length; a chunked response is capped only after it is read (card text below).
+  const len = Number(res.headers?.get?.('content-length') ?? 0);
+  if (len > MAX_FETCH_BYTES) throw new Error(`response too large (${len} bytes)`);
+  return res;
+}
+
 export interface WellKnownOptions {
   /** How long a fetched JWK set is reused. Default 300. */
   cacheSeconds?: number;
@@ -37,10 +68,11 @@ export function wellKnownResolver(fetchImpl?: FetchLike, opts: WellKnownOptions 
   const cache = new Map<string, { set: JwkSet; at: number }>();
 
   const load = async (domain: string): Promise<JwkSet> => {
+    assertFetchable(domain, Boolean(opts.urlFor));
     const url = urlFor(domain);
     let res: Response;
     try {
-      res = await doFetch(url, { headers: { accept: 'application/json' } });
+      res = await safeGet(doFetch, url, { accept: 'application/json' });
     } catch (err) {
       throw new AvowError('key_fetch_failed', `could not fetch ${url}: ${(err as Error).message}`);
     }
@@ -145,16 +177,19 @@ export function wellKnownCardResolver(fetchImpl?: FetchLike, opts: { urlFor?: (d
   return async (agentId) => {
     const id = parseAvowId(agentId);
     if (!id) return null;
+    assertFetchable(id.domain, Boolean(opts.urlFor));
     const url = urlFor(id.domain, id.name);
     let res: Response;
     try {
-      res = await doFetch(url);
+      res = await safeGet(doFetch, url);
     } catch (err) {
       throw new AvowError('key_fetch_failed', `could not fetch card ${url}: ${(err as Error).message}`);
     }
     if (res.status === 404) return null;
     if (!res.ok) throw new AvowError('key_fetch_failed', `${url} answered HTTP ${res.status}`);
-    return (await res.text()).trim();
+    const text = await res.text();
+    if (text.length > MAX_FETCH_BYTES) throw new AvowError('key_fetch_failed', `${url} is too large for an Agent Card`);
+    return text.trim();
   };
 }
 
@@ -169,7 +204,8 @@ export function wellKnownRevocations(fetchImpl?: FetchLike, opts: { cacheSeconds
     if (!domain) return false;
     let entry = cache.get(domain);
     if (!entry || Date.now() - entry.at >= ttl) {
-      const res = await doFetch(urlFor(domain));
+      assertFetchable(domain, Boolean(opts.urlFor));
+      const res = await safeGet(doFetch, urlFor(domain), { accept: 'application/json' });
       const jtis = new Set<string>();
       if (res.ok) {
         const body = (await res.json()) as { revoked?: { jti?: unknown }[] };

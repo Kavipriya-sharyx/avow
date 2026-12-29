@@ -55,9 +55,9 @@ claude mcp add avow -- npx -y @avowprotocol/mcp
 
 Ask your assistant:
 
-> An AI agent called me and gave me the code 633920. Is it genuine?
+> An AI agent called me and gave me the code 000000. Is it genuine?
 
-That is a demo code on the public registry (the "Mira (demo)" agent of "Northwind Clinic (demo)").
+000000 is the public registry's permanent demo code: it always answers with the fictional "Mira (demo)" agent of "Northwind Clinic (demo)", marked `"demo": true`. Real codes are random and expire with their intent (usually within an hour).
 
 ## Settings
 

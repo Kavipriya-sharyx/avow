@@ -6,6 +6,7 @@ import {
 } from '@avowprotocol/sdk';
 import { newCode, spacedCode } from './codes.js';
 import { rateLimiter } from './limits.js';
+import { replayGuard, verifyRequest } from './requests.js';
 import { ADMIN_CSP, ADMIN_PAGE } from './admin-page.js';
 import { optedOut, parseHit, visitorCounter } from './analytics.js';
 import { utcDay, type CardRecord, type Level, type StatRow, type Store } from './store.js';
@@ -16,8 +17,10 @@ export interface RegistryOptions {
   resolveKey: KeyResolver;
   /** Fetches an operator's revocation list (`/.well-known/avow/revoked.json`); returns revoked jtis. */
   fetchRevocations?: (domain: string) => Promise<{ jti: string; at?: number; reason?: string }[]>;
-  /** Public base URL of the verify page, e.g. https://avowprotocol.dev */
+  /** Public base URL of the registry, e.g. https://avowprotocol.dev */
   publicUrl: string;
+  /** Base URL of the verify page, for verify links (default: publicUrl, as in production where both share one domain). */
+  verifyUrl?: string;
   /** Secret salt for hashing counterparty numbers and IPs (never logged). */
   salt: string;
   /** The registry's own public JWK set, served at /.well-known/avow/jwks.json. */
@@ -34,6 +37,30 @@ const MAX_BODY = 64 * 1024;
 const MAX_INTENT_SECONDS = 7 * 86400;
 /** Usage counters the dashboard charts per day, besides website metrics. */
 export const USAGE_METRICS = ['visitor', 'pageview', 'card_registered', 'card_updated', 'intent_registered', 'code_lookup', 'verify_api', 'report', 'report_fake_code', 'revocation_sync', 'log_head'] as const;
+/** A code no real intent can get (newCode() starts at 100000): it always answers with a fixed, clearly labelled demo. */
+export const DEMO_CODE = '000000';
+
+/** The demo answer: a fictional agent, so anyone can see what a verified result looks like. Never stored, never reportable. */
+export function demoResult(t: number) {
+  const issued = t - (t % 1800);
+  return {
+    status: 'valid' as const,
+    demo: true,
+    message: 'This is the Avow demo code. It always shows the fictional agent below so you can see what a verified result looks like. No real call or message uses this code.',
+    agent: {
+      id: 'avow:northwind.example:agent:mira', name: 'Mira (demo)', description: 'A fictional AI assistant used to show how Avow verification works.', ai: true, model_disclosure: null,
+      operator: { id: 'avow:northwind.example:org:northwind', name: 'Northwind Clinic (demo)' }, principal: null, level: 'L0' as Level, revoked: false, version: null,
+      instructions_hash: null, channels: [{ type: 'voice', numbers: ['+447700900123'] }], purposes: ['appointment'], max_scopes: ['message.send'],
+      policy_url: null, contact: null, opt_out: null, display: 'Mira is a demo AI assistant for the fictional Northwind Clinic.', updated_at: issued,
+    },
+    intent: {
+      purpose: 'appointment', purpose_text: 'Demo: confirming a (fictional) appointment on Friday.', display: null, basis: 'contract', channel: 'voice',
+      on_behalf_of: 'avow:northwind.example:org:northwind', to_hint: maskNumber('+447700900456'), issued_at: issued, expires_at: issued + 3600,
+    },
+    reports: 0,
+  };
+}
+
 const REPORT_REASONS = ['scam', 'impersonation', 'ignored_opt_out', 'not_ai_disclosed', 'wrong_purpose', 'harassment', 'other'] as const;
 
 /** Numbers a card lists for its phone and messaging channels, in E.164. */
@@ -69,6 +96,8 @@ export function buildRegistry(o: RegistryOptions): FastifyInstance {
   const lookupLimit = rateLimiter(30, 60);      // verify-code lookups per IP, per minute
   const reportLimit = rateLimiter(10, 3600);    // reports per IP, per hour
   const hitLimit = rateLimiter(60, 60);         // analytics hits per IP, per minute
+  const historyLimit = rateLimiter(30, 60);     // code-history reads per IP, per minute
+  const freshRequest = replayGuard();
   const adminFailures = new Map<string, { n: number; until: number }>(); // failed admin logins per IP, 15 minutes
   const seenVisitor = visitorCounter();
   const ownHosts = (() => { try { return [new URL(o.publicUrl).hostname]; } catch { return []; } })();
@@ -88,7 +117,9 @@ export function buildRegistry(o: RegistryOptions): FastifyInstance {
     }
     return o.resolveKey(iss, kid);
   });
-  const isRevoked = async (_iss: string, jti: string) => Boolean(await o.store.isRevoked(jti));
+  /** Revoked only if the signer's own domain published the revocation: another domain listing the jti changes nothing. */
+  const revokedFor = (iss: string, jti: string) => o.store.isRevoked(jti, `avow:${parseAvowId(iss)?.domain ?? ''}`);
+  const isRevoked = async (iss: string, jti: string) => Boolean(await revokedFor(iss, jti));
 
   app.addHook('onRequest', async (req, reply) => {
     const origin = req.headers.origin;
@@ -205,13 +236,13 @@ export function buildRegistry(o: RegistryOptions): FastifyInstance {
       to: { type: to.type, hash: to.hash ?? (to.value ? salted(`${to.type}:${to.value}`) : null), hint: to.type === 'tel' || to.type === 'whatsapp' ? (to.value ? maskNumber(to.value) : null) : null },
     };
     const existing = await o.store.getIntentByJti(p.jti);
-    if (existing) return { code: existing.code, spoken: spacedCode(existing.code), verify_url: `${o.publicUrl}/v/${existing.code}`, expires_at: existing.expiresAt };
+    if (existing) return { code: existing.code, spoken: spacedCode(existing.code), verify_url: `${o.verifyUrl ?? o.publicUrl}/v/${existing.code}`, expires_at: existing.expiresAt };
     for (let i = 0; i < 8; i++) {
       const code = newCode();
       // The signed intent is not kept: it contains the person's number. Its verified payload (number hashed) is enough.
       if (await o.store.putIntent({ code, jti: p.jti, iss, jws: '', payload: stored, expiresAt: p.exp, createdAt: now() })) {
         bump('intent_registered', String(p.purpose).slice(0, 64));
-        return reply.code(201).send({ code, spoken: spacedCode(code), verify_url: `${o.publicUrl}/v/${code}`, expires_at: p.exp });
+        return reply.code(201).send({ code, spoken: spacedCode(code), verify_url: `${o.verifyUrl ?? o.publicUrl}/v/${code}`, expires_at: p.exp });
       }
     }
     return reply.code(503).send({ error: 'no_code', detail: 'could not allocate a verify code, try again' });
@@ -221,14 +252,16 @@ export function buildRegistry(o: RegistryOptions): FastifyInstance {
     if (!lookupLimit(ipOf(req))) return reply.code(429).send({ error: 'too_many_requests' });
     const code = req.params.code.replace(/\D/g, '');
     if (!/^\d{6}$/.test(code)) return reply.code(400).send({ error: 'bad_code', detail: 'a verify code has 6 digits' });
+    if (code === DEMO_CODE) { bump('code_lookup', 'demo'); return demoResult(now()); }
     const intent = await o.store.getIntentByCode(code, now());
     if (!intent) bump('code_lookup', 'unknown');
     if (!intent) return reply.code(404).send({ status: 'unknown', message: 'No AI agent registered this code. If someone gave you this code on a call, be careful: it may not be genuine.' });
     const card = await o.store.getCard(intent.iss);
     const p = intent.payload as IntentPayload & { to: { type: string; hint: string | null } };
-    const revoked = (await o.store.isRevoked(intent.jti)) ?? (card ? await o.store.isRevoked((card.payload as CardPayload).jti) : null);
+    const revoked = (await revokedFor(intent.iss, intent.jti)) ?? (card ? await revokedFor(card.id, (card.payload as CardPayload).jti) : null);
     const status = !card || card.revoked || revoked ? 'revoked' : intent.expiresAt < now() ? 'expired' : 'valid';
     bump('code_lookup', status);
+    o.store.countIntent(intent.jti, 'lookups').catch(() => undefined);
     return {
       status,
       message: status === 'valid' ? 'This code was registered by the AI agent below for this contact.'
@@ -240,6 +273,33 @@ export function buildRegistry(o: RegistryOptions): FastifyInstance {
       },
       reports: card ? await o.store.countReports(card.id) : 0,
     };
+  });
+
+  /**
+   * The owner's code history: every code the agent registered (kept 90 days after it ends), with its
+   * status, times, and how often it was checked and reported. Private: the request must be signed
+   * with the agent's own key (see requests.ts), so nobody else can see who an agent has contacted.
+   */
+  app.get<{ Querystring: { limit?: string; before?: string } }>('/api/v1/codes', async (req, reply) => {
+    if (!historyLimit(ipOf(req))) return reply.code(429).send({ error: 'too_many_requests' });
+    const t = now();
+    const auth = await verifyRequest(req.headers.authorization, { resolveKey: keysFor(), audience: o.publicUrl, now: t, fresh: freshRequest });
+    if (!auth.ok) return reply.code(401).send({ error: auth.error, detail: auth.detail });
+    const card = await o.store.getCard(auth.iss);
+    if (!card) return reply.code(404).send({ error: 'unknown_agent', detail: `no Agent Card registered for ${auth.iss}` });
+    const limit = Math.min(Math.max(Number(req.query.limit ?? 50) || 50, 1), 100);
+    const before = req.query.before !== undefined && /^\d{1,12}$/.test(req.query.before) ? Number(req.query.before) : undefined;
+    const rows = await o.store.listIntents(auth.iss, limit, before);
+    const codes = await Promise.all(rows.map(async (i) => {
+      const p = i.payload as IntentPayload & { to?: { hint?: string | null } };
+      const status = card.revoked || (await revokedFor(i.iss, i.jti)) ? 'revoked' : i.expiresAt < t ? 'expired' : 'valid';
+      return {
+        code: i.code, status, purpose: p.purpose, purpose_text: p.purpose_text ?? null, channel: p.channel ?? null, to_hint: p.to?.hint ?? null,
+        created_at: i.createdAt, expires_at: i.expiresAt, lookups: i.lookups ?? 0, reports: i.reports ?? 0,
+      };
+    }));
+    bump('code_history', 'read');
+    return { agent: { id: card.id, name: (card.payload as CardPayload).name, revoked: card.revoked }, codes, next_before: rows.length === limit ? rows[rows.length - 1].createdAt : null };
   });
 
   /** Explains any Avow object: valid or not, who signed it, what it says. */
@@ -325,11 +385,12 @@ export function buildRegistry(o: RegistryOptions): FastifyInstance {
     let agentId = target;
     let fake = false;
     const digits = target.replace(/\s/g, '');
+    if (digits === DEMO_CODE) return reply.code(400).send({ error: 'demo_code', detail: 'this is the demo code: there is nothing to report' });
     if (/^\d{6}$/.test(digits)) {
       const i = await o.store.getIntentByCode(digits, now());
       // A code nobody registered (or that has expired) is reported as a possible fake, so scam
       // numbers and patterns can be spotted. It is never linked to any agent.
-      if (i) agentId = i.iss;
+      if (i) { agentId = i.iss; o.store.countIntent(i.jti, 'reports').catch(() => undefined); }
       else { agentId = `code:${digits}`; fake = true; }
     } else if (!(await o.store.getCard(target))) return reply.code(404).send({ error: 'unknown_agent' });
     bump('report', reason);

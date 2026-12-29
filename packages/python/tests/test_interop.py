@@ -48,6 +48,7 @@ def node(req: dict) -> dict:
         input=json.dumps({"sdk": str(SDK), **req}),
         capture_output=True,
         text=True,
+        encoding="utf-8",  # Windows defaults to the ANSI code page
         cwd=str(ROOT),
         timeout=60,
     )
@@ -246,3 +247,43 @@ def test_canonical_json_and_tool_hashes_match_typescript():
         assert canonical_json(v) == got["json"]
         assert hash(canonical_json(v)) == got["hash"]
     assert [tool_description_hash(t) for t in tools] == res["tools"]
+
+
+def test_a2a_messages_cross_check_both_ways():
+    from avow import a2a_message_body, attach_to_a2a_message, check_a2a_message
+
+    operator = make_signer("avow:ops.example:org:ops")
+    principal = make_signer("avow:clinic.example:org:clinic")
+    agent = make_signer("avow:ops.example:agent:mira")
+    receiver = "avow:hospital.example:agent:frontdesk"
+    domains = {"ops.example": [operator["public_jwk"]], "clinic.example": [principal["public_jwk"]]}
+    card = create_card(
+        {
+            "iat": NOW - 86400, "sub": agent["iss"], "kind": "agent", "name": "mira",
+            "operator": {"id": operator["iss"], "name": "Ops"}, "principal": {"id": principal["iss"], "name": "Clinic"},
+            "ai": True, "channels": [{"type": "https"}], "purposes": ["appointment"],
+            "max_scopes": ["booking.*"], "keys": {"keys": [agent["public_jwk"]]},
+        },
+        operator,
+    )
+    grant = create_grant({"iat": NOW - 3600, "exp": NOW + 86400, "sub": agent["iss"], "scopes": ["booking.*"]}, principal)
+    to = {"type": "avow", "value": receiver}
+    intent = create_intent({"iat": NOW - 5, "to": to, "purpose": "appointment", "channel": "https", "ref": "a2a-1", "grant": grant, "on_behalf_of": principal["iss"]}, agent)
+    message = {
+        "messageId": "msg-ü-1",
+        "role": "ROLE_USER",
+        "parts": [{"text": "Größe \U0001F9B7 \"quoted\""}, {"data": {"slot": "2026-12-22T10:00+05:30", "n": 1.5, "b": True, "z": None}}],
+    }
+
+    # Python signs, TypeScript checks.
+    env = create_envelope({"to": to, "intent": intent, "grant": grant, "action": "booking.request", "body": a2a_message_body(message), "iat": NOW - 1}, agent)
+    signed = attach_to_a2a_message(message, {"envelope": env, "intent": intent, "grants": [grant], "card": card})
+    res = node({"op": "a2a_check", "message": signed, "card": card, "domains": domains, "now": NOW, "audience": receiver})
+    assert res["body"] == a2a_message_body(message)
+    assert (res["ok"], res["status"], res["code"]) == (True, 200, None)
+
+    # TypeScript signs, Python checks.
+    res = node({"op": "a2a_sign", "signer": agent, "to": to, "intent": intent, "grant": grant, "card": card, "action": "booking.request", "message": message, "now": NOW})
+    resolve = card_key_resolver(decode(card)["payload"], static_resolver(domains))
+    r = check_a2a_message(res["message"], resolve, now=NOW, audience=receiver)
+    assert (r.ok, r.status, r.code) == (True, 200, None)

@@ -1,6 +1,8 @@
 import { chmod, mkdir, writeFile, access } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { CompactSign, importJWK } from 'jose';
 import {
   AvowError,
   checkTool,
@@ -41,6 +43,10 @@ Usage:
   avow tool check <tool json file | -> --card <file> [--server <url or id>] [--jwks <file|url>]
   avow hash <file | ->
   avow decode <jws | file | ->
+  avow code new     --key <agent private.jwk.json> --to <+E.164> --purpose <code>
+                    [--minutes 30] [--text "<why, in plain words>"] [--channel voice|whatsapp|sms]
+                    [--on-behalf-of <avow id>] [--registry <url>]
+  avow code history --key <agent private.jwk.json> [--limit 20] [--registry <url>]
 
 Options:
   --iss <id>     signer Avow ID (keygen; overrides the "iss" stored in the key file)
@@ -49,6 +55,8 @@ Options:
   --card <file>  an Agent Card whose keys verify agent-signed objects (repeatable)
   --server <s>   tool check: the MCP server URL or Avow ID the tool came from
   --now <unix>   verify as of this time
+  --minutes <n>  code new: how long the verify code stays valid (1 to 10080 = 7 days; default 30)
+  --registry <u> code new / history: the registry (default https://avowprotocol.dev)
   --json         machine-readable output
   -h, --help     show this help
 
@@ -70,6 +78,7 @@ export function defaultIo(): Io {
 type Values = {
   iss?: string; out?: string; force?: boolean; key?: string; payload?: string; prev?: string; body?: string;
   jwks?: string[]; card?: string[]; typ?: string; now?: string; json?: boolean; help?: boolean; server?: string;
+  to?: string; purpose?: string; minutes?: string; text?: string; channel?: string; 'on-behalf-of'?: string; registry?: string; limit?: string;
 };
 
 /** Runs the CLI and returns the exit code: 0 ok, 1 invalid/failed, 2 usage error. */
@@ -86,6 +95,8 @@ export async function run(argv: string[], io: Io = defaultIo()): Promise<number>
         jwks: { type: 'string', multiple: true }, card: { type: 'string', multiple: true },
         typ: { type: 'string' }, now: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
         server: { type: 'string' },
+        to: { type: 'string' }, purpose: { type: 'string' }, minutes: { type: 'string' }, text: { type: 'string' }, channel: { type: 'string' },
+        'on-behalf-of': { type: 'string' }, registry: { type: 'string' }, limit: { type: 'string' },
       },
     }) as { values: Values; positionals: string[] });
   } catch (err) {
@@ -124,6 +135,10 @@ export async function run(argv: string[], io: Io = defaultIo()): Promise<number>
         throw new UsageError('use "avow tool hash <file>" or "avow tool check <file> --card <card>"');
       case 'hash': return await hashCmd(ctx, sub);
       case 'decode': return await decodeCmd(ctx, sub);
+      case 'code':
+        if (sub === 'new') return await codeNew(ctx);
+        if (sub === 'history') return await codeHistory(ctx);
+        throw new UsageError('use "avow code new" or "avow code history"');
       default: throw new UsageError(`unknown command "${cmd}"`);
     }
   } catch (err) {
@@ -205,6 +220,84 @@ async function create(ctx: Ctx, type: 'card' | 'intent' | 'grant' | 'receipt' | 
   } else {
     io.stdout(jws);
   }
+  return 0;
+}
+
+// ---- Verify codes at a registry ----------------------------------------------------------------------------------
+
+const DEFAULT_REGISTRY = 'https://avowprotocol.dev';
+const registryOf = (values: Values) => {
+  const url = (values.registry ?? DEFAULT_REGISTRY).replace(/\/+$/, '');
+  if (!/^https?:\/\/[^\s/]+/.test(url)) throw new UsageError('--registry must be a URL, e.g. https://avowprotocol.dev');
+  return url;
+};
+async function callRegistry(io: Io, url: string, init?: RequestInit): Promise<{ status: number; body: any }> {
+  let res: Response;
+  try { res = await io.fetch(url, init); } catch (e) { throw new Error(`could not reach ${url}: ${(e as Error).message}`); }
+  const text = await res.text();
+  let body: any;
+  try { body = JSON.parse(text); } catch { body = { error: `HTTP ${res.status}`, detail: text.slice(0, 200) }; }
+  return { status: res.status, body };
+}
+const verifyPageOf = (url: unknown, base: string) => { try { const u = new URL(String(url)); return `${u.host}/v`; } catch { return `${new URL(base).host}/v`; } };
+const fmtDate = (t: number) => new Date(t * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+
+/** Signs a new intent with the agent key and registers it: one step from "I am about to call" to a verify code. */
+async function codeNew(ctx: Ctx): Promise<number> {
+  const { io, values } = ctx;
+  const signer = await loadSigner(io, required(values.key, '--key'), values.iss);
+  const to = required(values.to, '--to').replace(/[\s().-]/g, '');
+  if (!/^\+[1-9]\d{6,14}$/.test(to)) throw new UsageError('--to must be the number you are contacting, in E.164 form, e.g. +919876543210');
+  const purpose = required(values.purpose, '--purpose');
+  const minutes = Number(values.minutes ?? 30);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 7 * 24 * 60) throw new UsageError('--minutes must be a whole number from 1 to 10080 (7 days)');
+  const channel = values.channel ?? 'voice';
+  const t = nowOf(ctx);
+  const intent = await createIntent({
+    to: { type: channel === 'whatsapp' ? 'whatsapp' : 'tel', value: to }, purpose, channel, iat: t, exp: t + minutes * 60,
+    ...(values.text ? { purpose_text: values.text } : {}), ...(values['on-behalf-of'] ? { on_behalf_of: values['on-behalf-of'] } : {}),
+  } as never, signer);
+  const base = registryOf(values);
+  const r = await callRegistry(io, `${base}/api/v1/intents`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jws: intent }) });
+  if (r.status >= 300) {
+    io.stderr(`Error: the registry refused the code: ${r.body.error ?? r.status}${r.body.detail ? ` (${r.body.detail})` : ''}`);
+    return 1;
+  }
+  if (values.json) { io.stdout(JSON.stringify(r.body)); return 0; }
+  io.stdout(`Verify code  ${r.body.spoken ?? r.body.code}
+Valid until  ${fmtDate(r.body.expires_at)}  (${minutes} min)
+Check it at  ${r.body.verify_url}
+
+Say on the call: "To check this call is genuine, go to ${verifyPageOf(r.body.verify_url, base)} and enter ${r.body.spoken ?? r.body.code}."`);
+  return 0;
+}
+
+/** The agent's own code history. The request is signed with the agent key, so only its owner can read it. */
+async function codeHistory(ctx: Ctx): Promise<number> {
+  const { io, values } = ctx;
+  const signer = await loadSigner(io, required(values.key, '--key'), values.iss);
+  const limit = Number(values.limit ?? 20);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new UsageError('--limit must be from 1 to 100');
+  const base = registryOf(values);
+  const t = Math.floor(Date.now() / 1000);
+  const token = await new CompactSign(new TextEncoder().encode(JSON.stringify({ iss: signer.iss, aud: base, iat: t, exp: t + 120, jti: randomUUID() })))
+    .setProtectedHeader({ alg: 'EdDSA', typ: 'avow-request+jwt', kid: signer.kid, iss: signer.iss })
+    .sign(await importJWK(signer.privateJwk as never, 'EdDSA'));
+  const r = await callRegistry(io, `${base}/api/v1/codes?limit=${limit}`, { headers: { authorization: `Avow ${token}`, accept: 'application/json' } });
+  if (r.status >= 300) {
+    io.stderr(`Error: ${r.body.error ?? r.status}${r.body.detail ? ` (${r.body.detail})` : ''}`);
+    return 1;
+  }
+  if (values.json) { io.stdout(JSON.stringify(r.body)); return 0; }
+  const codes = r.body.codes as any[];
+  if (!codes.length) { io.stdout(`No codes yet for ${r.body.agent.name} (${r.body.agent.id}).`); return 0; }
+  const lines = [`Codes for ${r.body.agent.name} (${r.body.agent.id}), newest first:`, '',
+    `${'CODE'.padEnd(8)} ${'STATUS'.padEnd(8)} ${'CREATED'.padEnd(21)} ${'VALID UNTIL'.padEnd(21)} ${'CHECKS'.padStart(6)} ${'REPORTS'.padStart(7)}  PURPOSE / TO`];
+  for (const c of codes) {
+    lines.push(`${String(c.code).padEnd(8)} ${String(c.status).padEnd(8)} ${fmtDate(c.created_at).padEnd(21)} ${fmtDate(c.expires_at).padEnd(21)} ${String(c.lookups).padStart(6)} ${String(c.reports).padStart(7)}  ${c.purpose}${c.to_hint ? ` → ${c.to_hint}` : ''}`);
+  }
+  if (r.body.next_before) lines.push('', `Showing the newest ${codes.length}. Use --limit (up to 100) to see more.`);
+  io.stdout(lines.join('\n'));
   return 0;
 }
 

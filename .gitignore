@@ -17,6 +17,7 @@ avow-test-keys/
 
 # Python
 .venv/
+.venv312/
 __pycache__/
 *.egg-info/
 .pytest_cache/

@@ -1,0 +1,43 @@
+name: Avow Proposal (spec change)
+description: Propose a normative change to the Avow spec (new scopes, purposes, limits, channel bindings, object fields).
+title: "AP: "
+labels: ["proposal"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Avow Proposals stay open for comment for **at least 14 days**. Maintainers decide by rough consensus and record the decision here (see GOVERNANCE.md).
+        Typos and clarifications don't need a proposal: open a pull request.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What breaks today, for whom, on which channel?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The change, with example objects (JSON).
+    validations:
+      required: true
+  - type: textarea
+    id: compat
+    attributes:
+      label: Compatibility
+      description: What must existing implementations change? Is it additive?
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Security and privacy impact
+      description: What could an attacker do with it? What personal data does it touch?
+    validations:
+      required: true
+  - type: textarea
+    id: vectors
+    attributes:
+      label: Conformance vectors
+      description: Which test vectors would prove an implementation follows this?

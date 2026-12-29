@@ -22,6 +22,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - run: node examples/a2a-booking/demo.mjs
       - run: npm run check -w @avowprotocol/website
         env:
           AVOW_SITE_URL: https://avowprotocol.dev
@@ -45,5 +46,8 @@ jobs:
           cache: npm
       - name: Build the TypeScript SDK (for the Python/TS interop tests)
         run: npm ci && npm run build -w @avowprotocol/sdk
-      - run: pip install -e "./packages/python[test]"
+      - run: pip install -e "./packages/python[test,langchain,openai-agents]" langgraph
+      - name: browser-use connector (needs Python 3.11+)
+        if: matrix.python != '3.9'
+        run: pip install -e "./packages/python[browser-use]"
       - run: python -m pytest -q packages/python

@@ -37,6 +37,7 @@ from .replay import MemoryReplayStore, ReplayStore, memory_replay_store
 from .resolvers import (
     card_key_resolver,
     chain_resolvers,
+    is_fetchable_domain,
     static_resolver,
     well_known_card_resolver,
     well_known_card_url,
@@ -56,10 +57,22 @@ from .types import (
     RevocationChecker,
     Signer,
 )
+from .a2a import (
+    A2A_EXTENSION_URI,
+    a2a_agent_extension,
+    a2a_message_body,
+    a2a_message_body_hash,
+    attach_a2a_receipt,
+    attach_to_a2a_message,
+    check_a2a_message,
+    find_a2a_extension,
+    read_a2a_payload,
+    with_a2a_extension,
+)
 from .validate import validate_payload
 from .verify import try_verify, verify
 
-__version__ = "0.3.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "ALL_TYPS", "BASES", "CARD_KINDS", "COUNTERPARTY_TYPES", "DEFAULT_ENVELOPE_TTL_SECONDS",
@@ -78,9 +91,12 @@ __all__ = [
     "verify_grant_chain", "assert_grant_chain", "verify_receipt_chain",
     "memory_replay_store", "MemoryReplayStore", "ReplayStore",
     "well_known_resolver", "static_resolver", "card_key_resolver", "chain_resolvers",
-    "well_known_card_resolver", "well_known_revocations", "well_known_jwks_url", "well_known_card_url",
+    "well_known_card_resolver", "is_fetchable_domain", "well_known_revocations", "well_known_jwks_url", "well_known_card_url",
     "check_action", "status_for",
     "HEADER", "avow_headers", "read_avow_headers", "verify_http_request",
+    "A2A_EXTENSION_URI", "a2a_agent_extension", "with_a2a_extension", "find_a2a_extension",
+    "a2a_message_body", "a2a_message_body_hash", "attach_to_a2a_message", "attach_a2a_receipt",
+    "read_a2a_payload", "check_a2a_message",
     "Signer", "KeyResolver", "RevocationChecker",
     "GrantChainResult", "ReceiptChainResult", "CheckActionResult", "CheckToolResult",
     "__version__",

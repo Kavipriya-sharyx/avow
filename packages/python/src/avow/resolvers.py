@@ -7,6 +7,7 @@ the server raises; an HTTP error status is returned, not raised.
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -31,14 +32,51 @@ def well_known_card_url(domain: str, name: str) -> str:
     return f"https://{domain}/.well-known/avow/agents/{name}.jwt"
 
 
+MAX_FETCH_BYTES = 256 * 1024
+_LOCAL_SUFFIX = re.compile(r"\.(localhost|local|internal|lan|home\.arpa)$")
+_NUMERIC_LABEL = re.compile(r"(0x[0-9a-f]*|[0-9]+)")
+
+
+def is_fetchable_domain(domain: str) -> bool:
+    """True when ``domain`` (from an Avow ID) is a public DNS name the default resolvers may fetch from.
+
+    Refuses IP literals (a numeric or 0x-hex last label is parsed as IPv4 by browsers and most
+    HTTP stacks), single-label names such as ``localhost`` and local-only suffixes, so a forged ID
+    cannot point a verifier at its own network.
+    shortcut: a public name that resolves to a private IP still passes; pin DNS in the fetch layer if that matters.
+    """
+    labels = domain.lower().split(".")
+    if len(labels) < 2 or _NUMERIC_LABEL.fullmatch(labels[-1]):
+        return False
+    return not _LOCAL_SUFFIX.search(domain.lower())
+
+
+def _assert_fetchable(domain: str, custom_url: bool) -> None:
+    if not custom_url and not is_fetchable_domain(domain):
+        raise AvowError("key_fetch_failed", f"refusing to fetch from {domain}: not a public DNS name")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keys and cards come from the domain itself (§3.2): a redirect is an error, not followed."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102
+        raise urllib.error.HTTPError(req.full_url, code, f"redirect to {newurl} refused", headers, fp)
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
 def urllib_fetch(url: str, headers: Optional[Dict[str, str]] = None, timeout: float = 10.0) -> Tuple[int, bytes]:
-    """Default fetch: GET with urllib. Returns (status, body)."""
+    """Default fetch: GET with urllib, no redirects, at most MAX_FETCH_BYTES. Returns (status, body)."""
     req = urllib.request.Request(url, headers={"user-agent": "avow-python", **(headers or {})})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as res:  # noqa: S310 (https URLs built from Avow IDs)
-            return res.status, res.read()
+        with _opener.open(req, timeout=timeout) as res:  # noqa: S310 (https URLs built from Avow IDs)
+            body = res.read(MAX_FETCH_BYTES + 1)
+            if len(body) > MAX_FETCH_BYTES:
+                raise AvowError("key_fetch_failed", f"{url} answered more than {MAX_FETCH_BYTES} bytes")
+            return res.status, body
     except urllib.error.HTTPError as e:
-        return e.code, e.read() if e.fp is not None else b""
+        return e.code, e.read(MAX_FETCH_BYTES) if e.fp is not None else b""
 
 
 def _ok(status: int) -> bool:
@@ -56,6 +94,7 @@ def well_known_card_resolver(
         id = parse_avow_id(agent_id)
         if not id:
             return None
+        _assert_fetchable(id["domain"], url_for is not None)
         url = build(id["domain"], id["name"])
         try:
             status, body = do_fetch(url, {})
@@ -91,6 +130,7 @@ def well_known_resolver(
     cache: Dict[str, Tuple[Dict[str, Any], float]] = {}
 
     def load(domain: str) -> Dict[str, Any]:
+        _assert_fetchable(domain, url_for is not None)
         url = build(domain)
         try:
             status, body = do_fetch(url, {"accept": "application/json"})
@@ -219,6 +259,7 @@ def well_known_revocations(
         domain = id["domain"]
         entry = cache.get(domain)
         if entry is None or time.time() - entry[1] >= cache_seconds:
+            _assert_fetchable(domain, url_for is not None)
             status, body = do_fetch(build(domain), {"accept": "application/json"})
             jtis = set()
             if _ok(status):

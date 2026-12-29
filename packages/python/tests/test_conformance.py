@@ -13,6 +13,7 @@ from avow import (
     hash,
     limits_widening,
     memory_replay_store,
+    scope_covers,
     static_resolver,
     tool_description_hash,
     verify,
@@ -179,6 +180,58 @@ def test_contact_allowed(v):
     assert contact_allowed(v["history"], v["limit"], LIMITS["now"]) == v["expect"]["allowed"]
 
 
+# ----------------------------------------------------------------- actions.json
+
+ACTIONS = load_vectors("actions.json")
+
+
+@pytest.mark.parametrize("v", ACTIONS["scope_covers"], ids=_ids(ACTIONS["scope_covers"]))
+def test_scope_covers(v):
+    assert scope_covers(v["granted"], v["requested"]) is v["expect"]
+
+
+def _guard_for(scopes, deny):
+    """A real ActionGuard holding one grant with these scopes and this deny list."""
+    from avow import create_card, create_grant, generate_key_pair
+    from avow.guard import ActionGuard
+
+    now = 1796113800
+    agent, org = "avow:ops.example:agent:clerk", "avow:ops.example:org:ops"
+    op, ag = generate_key_pair(), generate_key_pair()
+    op_signer = {"private_jwk": op["private_jwk"], "kid": op["kid"], "iss": org}
+    card = create_card(
+        {
+            "iat": now - 60, "sub": agent, "kind": "agent", "name": "Clerk",
+            "operator": {"id": org, "name": "Ops"}, "principal": {"id": org, "name": "Ops"},
+            "ai": True, "channels": [{"type": "https"}], "purposes": ["support"],
+            "max_scopes": list(scopes), "keys": {"keys": [ag["public_jwk"]]},
+        },
+        op_signer,
+    )
+    grant = create_grant(
+        {"iat": now - 60, "exp": now + 3600, "sub": agent, "scopes": list(scopes), "limits": {"deny": list(deny)}, "parent": None},
+        op_signer,
+    )
+    return ActionGuard(
+        grants=[grant], card=card,
+        signer={"private_jwk": ag["private_jwk"], "kid": ag["kid"], "iss": agent},
+        resolve_key=static_resolver({"ops.example": [op["public_jwk"]]}),
+        clock=lambda: now,
+    )
+
+
+@pytest.mark.parametrize("v", ACTIONS["deny"], ids=_ids(ACTIONS["deny"]))
+def test_action_deny(v):
+    # Asks the real guard, so a bug in ActionGuard's deny handling fails this vector.
+    from avow.guard import Action
+
+    name, _, resource = v["action"].partition(":")
+    decision = _guard_for(v["scopes"], v["deny"]).check(Action(name, resource or None))
+    assert (decision.outcome != "deny") is v["expect_allowed"], decision.reason
+    if not v["expect_allowed"]:
+        assert decision.code == "scope_denied"
+
+
 def test_every_vector_file_is_covered():
     import os
 
@@ -186,5 +239,5 @@ def test_every_vector_file_is_covered():
 
     files = sorted(os.listdir(CONFORMANCE / "vectors"))
     assert files == sorted(
-        ["verify.json", "grant-chains.json", "check-action.json", "receipt-chains.json", "hash.json", "tools.json", "limits.json"]
+        ["verify.json", "grant-chains.json", "check-action.json", "receipt-chains.json", "hash.json", "tools.json", "limits.json", "actions.json"]
     )
