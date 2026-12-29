@@ -34,6 +34,8 @@ export async function build({ quiet = false } = {}) {
   const faqMod = await imp("../src/pages/faq.mjs");
   const privacy = (await imp("../src/pages/privacy.mjs")).default;
   const a2aExtension = (await imp("../src/pages/a2a-extension.mjs")).default;
+  const playground = (await imp("../src/pages/playground.mjs")).default;
+  const caseConnect = (await imp("../src/pages/case-sharyx-connect.mjs")).default;
   const blog = await imp("../src/pages/blog.mjs");
   const { oneParagraph, pillars } = await imp("../src/layout.mjs");
 
@@ -69,6 +71,8 @@ export async function build({ quiet = false } = {}) {
     ["/faq/", faqMod.default()],
     ["/privacy/", privacy()],
     ["/ext/a2a/v1/", a2aExtension()],
+    ["/playground/", playground()],
+    ["/case-studies/sharyx-connect/", caseConnect()],
     ["/blog/", blog.blogIndex(posts, { hasImage })],
     ...posts.map((p) => [p.path, blog.blogPost(p, posts, { hasImage })]),
   ];
@@ -116,6 +120,8 @@ export async function build({ quiet = false } = {}) {
     "/faq/": ["src/pages/faq.mjs"],
     "/privacy/": ["src/pages/privacy.mjs"],
     "/ext/a2a/v1/": ["src/pages/a2a-extension.mjs"],
+    "/playground/": ["src/pages/playground.mjs", "public/js/playground.js"],
+    "/case-studies/sharyx-connect/": ["src/pages/case-sharyx-connect.mjs"],
     "/blog/": ["src/pages/blog.mjs", "src/blog"],
   };
   const postByPath = new Map(posts.map((p) => [p.path, p]));
@@ -162,6 +168,7 @@ The five objects: ${pillars.map((p) => `${p.object} (${p.key.toLowerCase()}: ${p
 - [How it works](${u("/how-it-works/")}): the five objects in plain language, with examples
 - [Developers](${u("/developers/")}): TypeScript SDK (@avowprotocol/sdk) and CLI quickstart
 - [FAQ](${u("/faq/")}): short answers, including how Avow differs from MCP, A2A, AP2 and STIR/SHAKEN
+- [Playground](${u("/playground/")}): make, check and tamper with signed Avow objects and receipt chains in the browser, nothing to install
 - [Verify a call or message](${u("/v/")}): enter a 6-digit Avow verify code to see who is contacting you, for whom and why
 - [Use cases](${u("/use-cases/")}): problems in banking, health, government, commerce and more
 

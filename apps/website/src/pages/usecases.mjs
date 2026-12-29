@@ -106,6 +106,7 @@ export default function useCases({ usecases, regulations }) {
 </div>
 
 <div class="wrap">
+  <p class="notice" style="margin-top:2rem"><strong>In production:</strong> a voice AI that switches real hardware, with a signed Avow receipt for every command. <a href="/case-studies/sharyx-connect/">Read the SharyX Connect case study</a>.</p>
   <details class="section" style="padding-top:2rem" id="index">
     <summary><strong>All ${usecases.length} use cases</strong> <span class="muted">(index)</span></summary>
     <ol class="uc-index">${index}</ol>
