@@ -135,6 +135,33 @@ something else. Tools you don't map become `tool.<name>` (allow them one by one,
 Tool arguments are never written to receipts. Sync and async tools are supported.
 Full example: `examples/langchain_agent.py`.
 
+### OpenAI Agents SDK
+
+```sh
+pip install "avowprotocol[openai-agents]"    # Python 3.10+
+```
+
+```python
+from agents import Agent, Runner
+from avow.guard import Action
+from avow.integrations.openai_agents import guard_tools
+
+tools = guard_tools(guard, [send_email, lookup_customer, pay_invoice], actions={   # @function_tool tools
+    "send_email": "message.send",
+    "lookup_customer": "data.read:crm",
+    "pay_invoice": lambda a: Action("payment.initiate", amount={"value": a["amount"], "currency": "INR"}),
+})
+agent = Agent(name="Clerk", instructions="...", tools=tools)
+result = await Runner.run(agent, "pay invoice INV-7")
+```
+
+Same rules as LangChain: checked before the tool runs, `Blocked by Avow: <code>: <reason>` back to
+the model, unmapped tools become `tool.<name>`, arguments never in receipts. The wrapped tools
+keep their name, schema, strict mode, `is_enabled`, `needs_approval`, guardrails and timeouts.
+Only `FunctionTool`s can be guarded: hosted tools (`WebSearchTool`, `FileSearchTool`, ...) run on
+OpenAI's servers, so leave them out of `guard_tools`. Pass `on_block="raise"` to stop the run with
+`ActionBlocked` instead.
+
 ### browser-use agents
 
 With [browser-use](https://github.com/browser-use/browser-use) 1.0+ (`pip install "avowprotocol[browser-use]"`, Python 3.11+),

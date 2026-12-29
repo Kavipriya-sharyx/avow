@@ -22,10 +22,10 @@ put in receipts: only the scope and a short target (the tool name, or what your 
 from __future__ import annotations
 
 import asyncio
-import re
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from ..guard.core import Action, ActionBlocked, ActionGuard
+from ._common import blocked_message, tool_scope
 
 try:
     from langchain_core.tools import BaseTool, StructuredTool, Tool
@@ -33,19 +33,6 @@ except ImportError as e:  # pragma: no cover
     raise ImportError('avow.integrations.langchain needs LangChain: pip install "avowprotocol[langchain]"') from e
 
 ActionSpec = Union[str, Callable[[Dict[str, Any]], Action]]
-
-
-def tool_scope(name: str) -> str:
-    """Default scope for a tool: tool.<name>, made a valid scope segment."""
-    seg = re.sub(r"[^a-z0-9_-]", "_", name.lower()).strip("_") or "unnamed"
-    if not seg[0].isalpha():
-        seg = "t" + seg
-    return f"tool.{seg}"
-
-
-def blocked_message(e: ActionBlocked) -> str:
-    d = e.decision
-    return f"Blocked by Avow: {d.code}: {d.reason}"
 
 
 def _action_for(tool: BaseTool, spec: Optional[ActionSpec], args: Dict[str, Any]) -> Action:

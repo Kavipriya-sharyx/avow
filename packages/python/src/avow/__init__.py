@@ -72,7 +72,7 @@ from .a2a import (
 from .validate import validate_payload
 from .verify import try_verify, verify
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "ALL_TYPS", "BASES", "CARD_KINDS", "COUNTERPARTY_TYPES", "DEFAULT_ENVELOPE_TTL_SECONDS",
