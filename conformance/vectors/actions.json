@@ -1,0 +1,124 @@
+{
+  "avow": "avow/0.2",
+  "accepts": [
+    "avow/0.1",
+    "avow/0.2"
+  ],
+  "title": "Action scopes (AP-0001): coverage and deny",
+  "scope_covers": [
+    {
+      "id": "exact-host",
+      "description": "A host-scoped grant covers that exact host.",
+      "granted": "browser.navigate:crm.example.com",
+      "requested": "browser.navigate:crm.example.com",
+      "expect": true
+    },
+    {
+      "id": "no-subdomain-match",
+      "description": "Resources match exactly: a host does not cover its subdomains.",
+      "granted": "browser.navigate:crm.example.com",
+      "requested": "browser.navigate:www.crm.example.com",
+      "expect": false
+    },
+    {
+      "id": "resource-less-covers-any-resource",
+      "description": "browser.navigate covers every host.",
+      "granted": "browser.navigate",
+      "requested": "browser.navigate:crm.example.com",
+      "expect": true
+    },
+    {
+      "id": "resource-less-covers-app",
+      "description": "The same rule for an app resource.",
+      "granted": "app.open",
+      "requested": "app.open:slack",
+      "expect": true
+    },
+    {
+      "id": "family-wildcard",
+      "description": "browser.* covers every browser action, with or without a resource.",
+      "granted": "browser.*",
+      "requested": "browser.navigate:crm.example.com",
+      "expect": true
+    },
+    {
+      "id": "family-wildcard-no-sibling",
+      "description": "browser.* does not cover a different top-level name.",
+      "granted": "browser.*",
+      "requested": "browsing.navigate",
+      "expect": false
+    },
+    {
+      "id": "folder-label-is-exact",
+      "description": "A folder label is matched exactly, not as a path prefix.",
+      "granted": "file.delete:reports-2026",
+      "requested": "file.delete:reports-2026-old",
+      "expect": false
+    },
+    {
+      "id": "resource-star-is-literal",
+      "description": "A wildcard inside a resource is a character, not a pattern.",
+      "granted": "browser.navigate:*.example.com",
+      "requested": "browser.navigate:crm.example.com",
+      "expect": false
+    }
+  ],
+  "deny": [
+    {
+      "id": "deny-overrides-scopes",
+      "description": "An action covered by deny is refused even when scopes covers it.",
+      "scopes": [
+        "browser.*"
+      ],
+      "deny": [
+        "browser.delete:prod.example.com"
+      ],
+      "action": "browser.delete:prod.example.com",
+      "expect_allowed": false
+    },
+    {
+      "id": "deny-does-not-block-other-actions",
+      "description": "The same deny list leaves other actions allowed.",
+      "scopes": [
+        "browser.*"
+      ],
+      "deny": [
+        "browser.delete:prod.example.com"
+      ],
+      "action": "browser.navigate:crm.example.com",
+      "expect_allowed": true
+    },
+    {
+      "id": "deny-wildcard",
+      "description": "A deny entry can be a family wildcard.",
+      "scopes": [
+        "file.*"
+      ],
+      "deny": [
+        "file.*"
+      ],
+      "action": "file.delete:reports",
+      "expect_allowed": false
+    },
+    {
+      "id": "not-in-scopes",
+      "description": "No deny entry needed: scopes does not cover the action.",
+      "scopes": [
+        "browser.navigate"
+      ],
+      "deny": [],
+      "action": "browser.delete:crm.example.com",
+      "expect_allowed": false
+    },
+    {
+      "id": "allowed-with-empty-deny",
+      "description": "An empty deny list blocks nothing.",
+      "scopes": [
+        "app.open"
+      ],
+      "deny": [],
+      "action": "app.open:slack",
+      "expect_allowed": true
+    }
+  ]
+}

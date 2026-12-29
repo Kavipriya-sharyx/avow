@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "nod
 import { execFileSync } from "node:child_process";
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const PAGES = [
   ["how-it-works", "How Avow works: five signed objects any agent can show", ["Agent Card", "Intent", "Grant", "Envelope", "Receipt"]],
@@ -39,7 +39,7 @@ ${brand}<div class="u">avowprotocol.dev/${slug}</div>
 <div class="p">${tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div></div></body></html>`;
   const file = join(tmp, `${slug}.html`);
   writeFileSync(file, html);
-  execFileSync(chrome, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--window-size=1200,630", `--screenshot=${join(out, slug + ".png")}`, `file://${file}`], { stdio: "ignore" });
+  execFileSync(chrome, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--window-size=1200,630", `--screenshot=${join(out, slug + ".png")}`, pathToFileURL(file).href], { stdio: "ignore" });
   console.log(`og/pages/${slug}.png`);
 }
 rmSync(tmp, { recursive: true, force: true });

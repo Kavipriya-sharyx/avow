@@ -106,6 +106,20 @@ async function run(req) {
       for (const t of req.tools) tools.push(await avow.toolDescriptionHash(t));
       return { out, tools };
     }
+    case 'a2a_check': {
+      // Check an A2A message signed by Python.
+      const card = (await avow.verify(req.card, { resolveKey: avow.staticResolver(req.domains), now: req.now })).payload;
+      const resolveKey = avow.cardKeyResolver(card, avow.staticResolver(req.domains));
+      const r = await avow.checkA2aMessage(req.message, { resolveKey, now: req.now, audience: req.audience });
+      return { ok: r.ok, status: r.status, code: r.code ?? null, body: avow.a2aMessageBody(req.message) };
+    }
+    case 'a2a_sign': {
+      // Sign an A2A message with the TypeScript SDK, for Python to check.
+      const s = { privateJwk: req.signer.private_jwk, kid: req.signer.kid, iss: req.signer.iss };
+      const envelope = await avow.createEnvelope(
+        { to: req.to, intent: req.intent, grant: req.grant, action: req.action, body: avow.a2aMessageBody(req.message), iat: req.now - 1 }, s);
+      return { message: avow.attachToA2aMessage(req.message, { envelope, intent: req.intent, grants: [req.grant], card: req.card }) };
+    }
     default:
       throw new Error(`unknown op ${req.op}`);
   }

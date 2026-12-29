@@ -19,7 +19,7 @@ from app.main import create_app
 from app.store import PostgresStore
 from app.vault import HvacTransit, key_name
 from conftest import ISSUER, answer_challenge, make_settings, sha256
-from fakes import FakeTranscriber
+from fakes import FakeTranscriber, SingleSpeaker
 from synth import LOW, FakeEmbedder, voice, wav_bytes
 
 pytestmark = pytest.mark.skipif(os.environ.get("RUN_INTEGRATION") != "1", reason="set RUN_INTEGRATION=1 with Vault and Postgres running")
@@ -167,7 +167,7 @@ def test_whole_service_on_real_vault_and_postgres(admin, cust, issuer_key, mint)
     store = PostgresStore(ENV("DATABASE_URL"))
     store.init()
     app_asr = FakeTranscriber()
-    app = create_app(make_settings(admin_token_sha256=sha256(admin_token)), FakeEmbedder(), customers=customers,
+    app = create_app(make_settings(admin_token_sha256=sha256(admin_token)), FakeEmbedder(), diarizer=SingleSpeaker(), customers=customers,
                      transit=client_for(ENV("SPEAKER_VAULT_TOKEN")), store=store, shredder=client_for(ENV("SPEAKER_VAULT_SHRED_TOKEN")), transcriber=app_asr)
     auth, adm = {"Authorization": f"Bearer {token}"}, {"Authorization": f"Bearer {admin_token}"}
     data = wav_bytes(voice(LOW, 4, seed=1))

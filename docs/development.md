@@ -17,25 +17,61 @@ This is how the core team (and anyone else) builds, tests and ships Avow.
 
 ## Run it on your machine
 
-Needs Node 20+ (and Postgres 15+ only if you want data to survive restarts).
+Needs Node 20+, Python 3.9+ for the Python package, and Postgres 15+ only if you want data to
+survive restarts. Works on macOS, Linux and Windows.
+
+Two terminals: the registry API on port 8787 and the website on port 4321. `VERIFY_URL` makes
+verify links point at the local website; `AVOW_API_BASE` tells the website where the API is.
+
+macOS / Linux:
 
 ```bash
 npm ci
 npm run build -w @avowprotocol/sdk && npm run build -w @avowprotocol/registry
-PORT=8787 node apps/registry/dist/main.js          # in-memory store, fresh key each start
-# with Postgres: DATABASE_URL=postgres://localhost/avow_dev PORT=8787 node apps/registry/dist/main.js
-npm run dev -w @avowprotocol/website               # website with live reload
+
+# terminal 1: registry (in-memory store, fresh key each start)
+PORT=8787 VERIFY_URL=http://localhost:4321 node apps/registry/dist/main.js
+# with Postgres: add DATABASE_URL=postgres://localhost/avow_dev
+
+# terminal 2: website with live reload, then open http://localhost:4321/v/
+AVOW_API_BASE=http://localhost:8787 npm run dev -w @avowprotocol/website
 ```
 
-Tests:
+Windows (PowerShell):
+
+```powershell
+npm ci
+npm run build -w @avowprotocol/sdk; npm run build -w @avowprotocol/registry
+
+# terminal 1: registry
+$env:PORT = "8787"; $env:VERIFY_URL = "http://localhost:4321"
+node apps/registry/dist/main.js
+
+# terminal 2: website, then open http://localhost:4321/v/
+$env:AVOW_API_BASE = "http://localhost:8787"
+npm run dev -w @avowprotocol/website
+```
+
+Try code `000000` (the permanent demo) on the local verify page.
+
+Tests (same on every OS):
 
 ```bash
 npm test -w @avowprotocol/sdk
 npm test -w @avowprotocol/registry
 npm test -w @avowprotocol/cli
 npm test -w @avowprotocol/mcp
-cd packages/python && python -m pytest
+npm run check -w @avowprotocol/website
+cd packages/python
+python -m venv .venv
+# macOS / Linux: source .venv/bin/activate     Windows: .venv\Scripts\Activate.ps1
+pip install -e ".[test]"
+python -m pytest
 ```
+
+Windows notes: the repo forces Unix line endings (`.gitattributes`), so clone it fresh after
+pulling this change if you cloned before. The CLI test that checks the private key file is
+mode 600 is skipped on Windows, which has no Unix file modes.
 
 ## Branches and pull requests
 

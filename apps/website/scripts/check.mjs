@@ -4,7 +4,7 @@
 // feed and llms.txt agree with the AVOW_NOINDEX mode the site was built in.
 //   npm run check
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
-import { join, resolve, dirname, relative } from "node:path";
+import { join, resolve, dirname, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), "../dist");
@@ -37,7 +37,7 @@ const robotsTxt = existsSync(join(dist, "robots.txt")) ? readFileSync(join(dist,
 const noindex = /Disallow: \/\s*$/m.test(robotsTxt);
 for (const f of files) {
   const html = readFileSync(f, "utf8");
-  const rel = "/" + relative(dist, f);
+  const rel = "/" + relative(dist, f).split(sep).join("/");
   if (!/<title>[^<]+<\/title>/.test(html)) errors.push(`${rel}: missing <title>`);
   if (!/<meta name="description" content="[^"]+"/.test(html)) errors.push(`${rel}: missing description`);
   if (!/<link rel="canonical"/.test(html)) errors.push(`${rel}: missing canonical`);
@@ -102,7 +102,7 @@ if (existsSync(join(dist, "sitemap.xml"))) {
   for (const p of ["/faq/", "/blog/", "/privacy/"]) {
     if (!sitemap.includes(`${p}</loc>`)) errors.push(`sitemap.xml: missing ${p}`);
   }
-  const posts = files.filter((f) => /\/blog\/[^/]+\/index\.html$/.test(f)).length;
+  const posts = files.filter((f) => /\/blog\/[^/]+\/index\.html$/.test(f.split(sep).join("/"))).length;
   const inMap = (sitemap.match(/\/blog\/[^<]+\/<\/loc>/g) || []).length;
   if (posts !== inMap) errors.push(`sitemap.xml: ${inMap} posts listed, ${posts} built`);
   if ((sitemap.match(/<url>/g) || []).length !== (sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length) errors.push("sitemap.xml: every URL needs a lastmod");

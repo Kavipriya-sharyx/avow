@@ -93,6 +93,24 @@ def test_correct_digits_and_a_different_speaker_fail(enrolled, mint, asr, digits
     assert body["passed"] is False and body["reason"] == "speaker_mismatch" and body["same_speaker"] is False
 
 
+def test_two_voices_cannot_combine_digits_and_enrolled_voice(make_app, mint, asr, digits, db):
+    class TwoSpeakers:
+        def turns(self, wav, *, detect_speakers=False):
+            assert detect_speakers
+            return [(0, 2, "attacker"), (2, len(wav) / 16000, "enrolled")]
+
+    with TestClient(make_app(diarizer=TwoSpeakers())) as client:
+        client.headers.update(AUTH_A)
+        enroll(client, mint)
+        digits.append("8315")
+        cid = ask(client, mint).json()["challenge_id"]
+        asr.text = "8 3 1 5"
+        mixed = wav_bytes(np.concatenate([voice(HIGH, 2, seed=2), voice(LOW, 4, seed=9)]))
+        res = verify(client, mint, cid, data=mixed)
+        assert res.json() == {"passed": False, "reason": "multiple_speakers", "speaker_id": SPEAKER, "advisory": True}
+        assert db.logs == []
+
+
 def test_an_expired_challenge_fails(enrolled, mint, asr, db):
     cid = ask(enrolled, mint).json()["challenge_id"]
     c = db.challenges[cid]

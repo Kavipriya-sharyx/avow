@@ -34,7 +34,9 @@ def test_real_speech(name, models, customers, transit, db, mint, monkeypatch):
     embedder, asr = models
     queue = ["4729", "8315"]
     monkeypatch.setattr(challenge, "new_digits", lambda: queue.pop(0))
-    with TestClient(create_app(make_settings(), embedder, customers=customers, transit=transit, store=db, transcriber=asr)) as c:
+    from fakes import SingleSpeaker
+
+    with TestClient(create_app(make_settings(), embedder, diarizer=SingleSpeaker(), customers=customers, transit=transit, store=db, transcriber=asr)) as c:
         c.headers.update(AUTH_A)
 
         def post(route, **form):

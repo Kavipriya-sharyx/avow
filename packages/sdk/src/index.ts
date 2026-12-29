@@ -33,6 +33,7 @@ export {
   wellKnownRevocations,
   wellKnownJwksUrl,
   wellKnownCardUrl,
+  isFetchableDomain,
   type CardResolver,
   type WellKnownOptions,
 } from './resolvers.js';
@@ -45,3 +46,19 @@ export {
   type HeadersLike,
   type VerifyHttpRequestInput,
 } from './http.js';
+export {
+  A2A_EXTENSION_URI,
+  a2aAgentExtension,
+  withA2aExtension,
+  findA2aExtension,
+  a2aMessageBody,
+  a2aMessageBodyHash,
+  attachToA2aMessage,
+  attachA2aReceipt,
+  readA2aPayload,
+  checkA2aMessage,
+  type A2aAgentExtension,
+  type AvowA2aParams,
+  type AvowA2aPayload,
+  type WithAvow,
+} from './a2a.js';

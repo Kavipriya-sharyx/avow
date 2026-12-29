@@ -11,12 +11,30 @@ export default function community() {
 </header>
 
 <div class="wrap">
-  <section class="section" aria-labelledby="contribute-h">
+  <section class="section" id="join" aria-labelledby="join-h">
+    <div class="section-head"><h2 id="join-h">Join the community</h2><p class="muted">Questions, ideas and first contributions all happen on GitHub.</p></div>
+    <div class="grid grid-3">
+      <article class="card">
+        <h3>Ask and discuss</h3>
+        <p>Questions, ideas and help with your integration: <a href="${config.repo}/discussions" rel="noopener">GitHub Discussions</a>. Search first: someone may have asked already.</p>
+      </article>
+      <article class="card">
+        <h3>Pick a first task</h3>
+        <p>Small, well-described tasks are labelled <a href="${config.repo}/issues?q=is%3Aopen+label%3A%22good+first+issue%22" rel="noopener"><code>good first issue</code></a>; bigger ones (connectors, Go and Java SDKs, translations) are <a href="${config.repo}/issues?q=is%3Aopen+label%3A%22help+wanted%22" rel="noopener"><code>help wanted</code></a>. Comment on an issue to take it.</p>
+      </article>
+      <article class="card">
+        <h3>Show what you built</h3>
+        <p>Post it in <a href="${config.repo}/discussions/categories/show-and-tell" rel="noopener">Show and tell</a>. Projects that agree can be featured in <a href="#showcase">Built with Avow</a> below.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="contribute" aria-labelledby="contribute-h">
     <div class="section-head"><h2 id="contribute-h">How to contribute</h2></div>
     <div class="grid grid-3">
       <article class="card">
         <h3>Share a use case</h3>
-        <p>Open an issue labelled <code>use-case</code>: who talks to whom, what could go wrong, and which laws apply where you are. This is the most useful thing you can do right now.</p>
+        <p>Open a <a href="${config.repo}/issues/new?template=use_case.yml" rel="noopener">use case issue</a>: who talks to whom, what could go wrong, and which laws apply where you are. This is the most useful thing you can do right now.</p>
         <p><a href="/use-cases/">See existing use cases →</a></p>
       </article>
       <article class="card">
@@ -34,7 +52,7 @@ export default function community() {
     <div class="explain" style="border-top:0;padding-top:0">
       <div>
         <h2 id="proposals-h">Avow Proposals (APs)</h2>
-        <p>Changes to the spec go through an <strong>Avow Proposal</strong>: an issue that uses the AP template.</p>
+        <p>Changes to the spec go through an <strong>Avow Proposal</strong>: an issue that uses the <a href="${config.repo}/issues/new?template=avow_proposal.yml" rel="noopener">Avow Proposal template</a>. The first draft is <a href="${config.repo}/blob/main/spec/proposals/AP-0001-computer-use-actions.md" rel="noopener">AP-0001: actions for agents that operate apps, browsers and devices</a>.</p>
         <ol class="steps">
           <li><strong>Problem.</strong> What breaks today, for whom, on which channel?</li>
           <li><strong>Proposal.</strong> The change, with examples.</li>
@@ -54,6 +72,21 @@ export default function community() {
     </div>
   </section>
 
+  <section class="section" id="showcase" aria-labelledby="showcase-h">
+    <div class="section-head"><h2 id="showcase-h">Built with Avow</h2><p class="muted">Projects and products that use Avow today.</p></div>
+    <div class="grid grid-2">
+      <article class="card">
+        <h3>SHARYX CONNECT</h3>
+        <p>A device cloud for voice-controlled IoT. Every device action an AI voice agent takes gets a signed Avow receipt, and the log heads are published to the Avow registry so the history can't be quietly rewritten.</p>
+        <p class="small muted">By SharyX, the company that started Avow.</p>
+      </article>
+      <article class="card">
+        <h3>Your project here</h3>
+        <p>Using Avow in a product, a research project or a hackathon? Post it in <a href="${config.repo}/discussions/categories/show-and-tell" rel="noopener">Show and tell</a> and tick "You may feature this project".</p>
+      </article>
+    </div>
+  </section>
+
   <section class="section" id="security" aria-labelledby="security-h">
     <div class="card" style="border-color:var(--accent-line)">
       <h2 id="security-h" style="margin-top:0">Reporting a vulnerability</h2>
@@ -63,7 +96,7 @@ export default function community() {
         <li>We acknowledge within 3 working days and aim to fix critical issues within 30 days.</li>
         <li>We credit reporters who want credit.</li>
       </ul>
-      <p class="small muted">Until the avowprotocol.dev mailbox is live, the repository's SECURITY.md lists a fallback address. Spec versions below 1.0 are drafts: use them in production only with short key and grant lifetimes.</p>
+      <p class="small muted">Spec versions below 1.0 are drafts: use them in production only with short key and grant lifetimes.</p>
     </div>
   </section>
 
@@ -97,7 +130,7 @@ export default function community() {
     path: "/community/",
     title: "Community & governance",
     description:
-      "How to contribute to Avow, how Avow Proposals work, how to report a vulnerability, the Apache-2.0 licence, and the roadmap from the 0.2 draft to 1.0.",
+      "Join the Avow developer community: discussions, good first issues, Avow Proposals, projects built with Avow, security reports and the roadmap to 1.0.",
     body,
   });
 }

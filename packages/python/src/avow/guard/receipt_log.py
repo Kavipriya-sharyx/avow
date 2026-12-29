@@ -3,11 +3,19 @@ Each receipt is chained to the one before it (seq + prev hash), so removing, edi
 reordering a line is detected by verify()."""
 from __future__ import annotations
 
+import csv
 import os
 import threading
-from typing import Any, Callable, Dict, List, Mapping, Optional
+import time
+from typing import IO, Any, Callable, Dict, List, Mapping, Optional, Union
 
 from .. import create_receipt, decode, verify_receipt_chain
+
+
+def _csv_cell(value: Any) -> str:
+    text = "" if value is None else str(value)
+    # A cell starting with one of these is a formula to Excel and Sheets (CSV injection).
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 class ReceiptLog:
@@ -58,3 +66,36 @@ class ReceiptLog:
     def verify(self, resolve_key: Callable[[str, str], Optional[Dict[str, Any]]], now: Optional[int] = None):
         """Checks every signature and the hash chain. Returns the SDK's ReceiptChainResult."""
         return verify_receipt_chain(self._items, resolve_key, now=now)
+
+    def export_csv(
+        self,
+        path_or_file: Union[str, os.PathLike, IO[str]],
+        resolve_key: Optional[Callable[[str, str], Optional[Dict[str, Any]]]] = None,
+    ) -> None:
+        """Writes one row per receipt, oldest first.
+
+        Nothing is verified unless `resolve_key` is given: then the chain is checked once with
+        verify_receipt_chain and the `verified` column says whether it held.
+        """
+        verified = "" if resolve_key is None else ("yes" if verify_receipt_chain(self._items, resolve_key).ok else "no")
+        out = path_or_file if hasattr(path_or_file, "write") else open(path_or_file, "w", encoding="utf-8", newline="")
+        try:
+            writer = csv.writer(out, lineterminator="\n")  # type: ignore[arg-type]
+            writer.writerow(["time", "action", "outcome", "code", "reason", "target", "seq", "confirmed", "verified"])
+            for jws in self._items:
+                p = decode(jws)["payload"]
+                d = p.get("detail") or {}
+                writer.writerow([
+                    time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(p.get("iat", 0)))),
+                    _csv_cell(p.get("action")),
+                    _csv_cell(p.get("outcome")),
+                    _csv_cell(d.get("code")),
+                    _csv_cell(d.get("reason")),
+                    _csv_cell(d.get("target")),
+                    p.get("seq"),
+                    bool(p.get("confirmed_by") or d.get("approved_by")),
+                    verified,
+                ])
+        finally:
+            if out is not path_or_file:
+                out.close()

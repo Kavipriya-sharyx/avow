@@ -5,7 +5,7 @@ import type { AdminOverview, CardRecord, IntentRecord, Level, Store } from './st
 const SCHEMA = readFileSync(new URL('../src/schema.sql', import.meta.url), 'utf8');
 
 const card = (r: any): CardRecord => ({ id: r.id, domain: r.domain, jws: r.jws, payload: r.payload, level: r.level, numbers: r.numbers, revoked: r.revoked, updatedAt: Number(r.updated_at), createdAt: Number(r.created_at ?? r.updated_at), ownerKey: r.owner_key ?? null });
-const intent = (r: any): IntentRecord => ({ code: r.code, jti: r.jti, iss: r.iss, jws: r.jws, payload: r.payload, expiresAt: Number(r.expires_at), createdAt: Number(r.created_at) });
+const intent = (r: any): IntentRecord => ({ code: r.code, jti: r.jti, iss: r.iss, jws: r.jws, payload: r.payload, expiresAt: Number(r.expires_at), createdAt: Number(r.created_at), lookups: Number(r.lookups ?? 0), reports: Number(r.reports ?? 0) });
 
 /** Postgres store. Creates its tables on start. */
 export async function pgStore(url: string): Promise<Store & { close(): Promise<void> }> {
@@ -39,8 +39,15 @@ export async function pgStore(url: string): Promise<Store & { close(): Promise<v
     },
     async getIntentByJti(jti) { const r = await q('SELECT * FROM avow_intents WHERE jti = $1', [jti]); return r.rows[0] ? intent(r.rows[0]) : null; },
     async purgeIntents(before) { const r = await q('DELETE FROM avow_intents WHERE expires_at < $1', [before]); return r.rowCount ?? 0; },
-    async revoke(rv) { await q('INSERT INTO avow_revocations (jti, iss, at, reason) VALUES ($1,$2,$3,$4) ON CONFLICT (jti) DO NOTHING', [rv.jti, rv.iss, rv.at, rv.reason]); },
-    async isRevoked(jti) { const r = await q('SELECT * FROM avow_revocations WHERE jti = $1', [jti]); return r.rows[0] ? { jti: r.rows[0].jti, iss: r.rows[0].iss, at: Number(r.rows[0].at), reason: r.rows[0].reason } : null; },
+    async listIntents(iss, limit, before) {
+      const r = await q('SELECT * FROM avow_intents WHERE iss = $1 AND ($2::bigint IS NULL OR created_at < $2) ORDER BY created_at DESC, jti DESC LIMIT $3', [iss, before ?? null, limit]);
+      return r.rows.map(intent);
+    },
+    async countIntent(jti, field) {
+      await q(field === 'lookups' ? 'UPDATE avow_intents SET lookups = lookups + 1 WHERE jti = $1' : 'UPDATE avow_intents SET reports = reports + 1 WHERE jti = $1', [jti]);
+    },
+    async revoke(rv) { await q('INSERT INTO avow_revocations (jti, iss, at, reason) VALUES ($1,$2,$3,$4) ON CONFLICT (iss, jti) DO NOTHING', [rv.jti, rv.iss, rv.at, rv.reason]); },
+    async isRevoked(jti, iss) { const r = await q('SELECT * FROM avow_revocations WHERE jti = $1 AND iss = $2', [jti, iss]); return r.rows[0] ? { jti: r.rows[0].jti, iss: r.rows[0].iss, at: Number(r.rows[0].at), reason: r.rows[0].reason } : null; },
     async putLogHead(h) {
       const r = await q(`INSERT INTO avow_log_heads (log, seq, hash, at) VALUES ($1,$2,$3,$4)
                          ON CONFLICT (log) DO UPDATE SET seq = EXCLUDED.seq, hash = EXCLUDED.hash, at = EXCLUDED.at WHERE avow_log_heads.seq < EXCLUDED.seq RETURNING log`,

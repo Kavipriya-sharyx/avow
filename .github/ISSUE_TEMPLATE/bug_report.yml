@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in an SDK, the CLI, the MCP server, the registry, the guard or the website does not work as documented.
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Security problems:** please email security@avowprotocol.dev instead.
+        Never paste private keys, real phone numbers or personal data. Avow objects (JWS) are fine if they contain only test data.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - TypeScript SDK (@avowprotocol/sdk)
+        - Python SDK (avowprotocol)
+        - Guard (avow.guard)
+        - Monitor (avow.monitor)
+        - LangChain / browser-use connector
+        - CLI (@avowprotocol/cli)
+        - MCP server (@avowprotocol/mcp)
+        - Registry / verify page (avowprotocol.dev)
+        - Website / docs
+        - Spec / conformance vectors
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "e.g. avowprotocol 0.3.0, @avowprotocol/sdk 0.2.0, Node 22, Python 3.12"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps or code to reproduce
+      description: The smallest example that shows the problem.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error output
+      render: text

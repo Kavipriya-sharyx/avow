@@ -88,7 +88,7 @@ def create_app(
             raise ServiceError(503, "store_unavailable", "no voiceprint database is configured")
         return state["store"]
 
-    jobs = batch.Jobs(settings, get_embedder, lambda: state["diarizer"])
+    jobs = batch.Jobs(settings, get_embedder, lambda: state["diarizer"] if settings.enable_diarization else None)
 
     def principal_of(request: Request) -> Principal:
         return request.scope["principal"]
@@ -262,6 +262,15 @@ def create_app(
         )
         if len(prepared.window) > settings.challenge_max_audio_seconds * audio.SAMPLE_RATE:
             raise ServiceError(413, "audio_too_long", f"a challenge recording is at most {settings.challenge_max_audio_seconds:g} seconds")
+        if state["diarizer"] is None:
+            raise ServiceError(503, "diarization_unavailable", "voice verification requires speaker detection")
+        try:
+            turns = state["diarizer"].turns(prepared.window, detect_speakers=True)
+        except Exception as e:
+            log.error("speaker detection failed: %s", type(e).__name__)
+            raise ServiceError(503, "diarization_unavailable", "speaker detection failed") from None
+        if len({who for _, _, who in turns}) != 1:
+            return {"passed": False, "reason": "multiple_speakers", "speaker_id": speaker, "advisory": True}
         try:
             heard = asr.transcribe(prepared.window)
         except Exception as e:  # only the type: the message could quote the speech

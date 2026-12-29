@@ -1,0 +1,26 @@
+name: Use case
+description: Who talks to whom, what could go wrong, and which laws apply where you are.
+labels: ["use-case"]
+body:
+  - type: textarea
+    id: who
+    attributes:
+      label: Who talks to whom?
+      description: "Example: a hospital's voice agent calls patients to confirm appointments."
+    validations:
+      required: true
+  - type: textarea
+    id: risk
+    attributes:
+      label: What could go wrong without Avow?
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Countries and laws that apply
+      placeholder: "e.g. India (DPDP Act, TRAI), EU (AI Act Art. 50)"
+  - type: textarea
+    id: avow
+    attributes:
+      label: How Avow could help (optional)

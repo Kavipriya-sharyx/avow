@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/avowprotocol/avow/discussions
+    about: Ask questions, share ideas and show what you built in GitHub Discussions.
+  - name: Report a security vulnerability
+    url: https://avowprotocol.dev/community/#security
+    about: Please report privately to security@avowprotocol.dev, not in a public issue.
+  - name: Documentation
+    url: https://avowprotocol.dev/developers/
+    about: SDK quickstarts (TypeScript, Python), the guard, the monitor and the CLI.

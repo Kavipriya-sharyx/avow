@@ -2,6 +2,7 @@
 title: Avow, MCP, A2A and AP2: how they fit together
 description: MCP connects agents to tools, A2A connects agents to agents, AP2 covers agent payments. Avow adds checkable identity, intent, permission and receipts on top.
 date: 2026-12-04
+updated: 2026-12-28
 tags: mcp, a2a, ap2, standards, interoperability
 ---
 MCP connects AI agents to tools and data, A2A lets agents talk to other agents, and AP2 defines payment mandates for agents that buy things. Avow does not replace any of them: it is a trust layer whose signed objects ride inside their existing metadata fields, adding who the agent is, why it acts, what it may do and a receipt of what it did. It also reaches the channels those protocols do not cover, such as phone calls and WhatsApp.
@@ -59,8 +60,11 @@ The client verifies the card, hashes each tool's canonical description (name, de
 
 ### Inside A2A
 
-- Put the Agent Card's hash and URL in the A2A agent card's `extensions`, under the key `avow`.
-- Send the Envelope, Intent and Grant in the message's `metadata.avow`.
+*Updated 28 December 2026 for A2A 1.0, which lists extensions by URI. Full details are on the [Avow A2A extension page](/ext/a2a/v1/).*
+
+- Declare the extension `https://avowprotocol.dev/ext/a2a/v1` in the A2A agent card's `capabilities.extensions`, with the agent's Avow ID and the URL of its Avow Card in `params`.
+- List the same URI in the message's `extensions`, and send the Envelope, Intent and Grants in the message's `metadata`, keyed by that URI. The signature covers the message ID and its parts.
+- The agent that acted returns a signed Receipt in the reply's `metadata` under the same URI.
 - An Avow card linked from an A2A agent card may also list the A2A skills in `tools`, using the skill `id` as name and `{}` as input schema, so a client can detect a changed skill description in the same way.
 
 ### Alongside AP2 and other payment mandates

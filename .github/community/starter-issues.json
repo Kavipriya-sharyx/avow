@@ -1,0 +1,72 @@
+[
+  {
+    "title": "Monitor: dark mode for the Avow Monitor dashboard",
+    "labels": ["good first issue", "monitor", "python"],
+    "body": "The Avow Monitor dashboard (`packages/python/src/avow/monitor/page.py`) has only a light theme.\n\n**Task:** add a dark theme that follows the system setting (`@media (prefers-color-scheme: dark)`) by overriding the CSS variables in `_STYLE`. Keep colour contrast at WCAG AA for badges (Allowed / Blocked / Failed).\n\n**Try it:** `python examples/monitor_demo.py` and open http://127.0.0.1:8790.\n\n**Done when:** both themes look right; screenshots of both in the PR."
+  },
+  {
+    "title": "Monitor: alert when an agent stops checking in",
+    "labels": ["good first issue", "monitor", "python"],
+    "body": "The dashboard shows an agent as *Offline* after 2 minutes without a sync, but no alert is raised.\n\n**Task:** in `packages/python/src/avow/monitor/`, add an `offline` event when an agent that is not stopped has not synced for N minutes (default 10), raised once until it syncs again, and an `online` event when it comes back. Add `offline` to the alert types so it is emailed. The mailer's `tick()` is a good place to run the check.\n\n**Done when:** tests in `tests/test_monitor.py` cover offline -> one alert -> back online."
+  },
+  {
+    "title": "Monitor: download activity as CSV",
+    "labels": ["good first issue", "monitor", "python"],
+    "body": "Auditors want a spreadsheet.\n\n**Task:** add `GET /api/v1/receipts.csv?agent=&outcome=&from=&to=` to `packages/python/src/avow/monitor/server.py` (signed-in admins only) with columns time, agent, action, result, code, reason, target, seq, and a *Download CSV* button next to the Activity filters in `page.py`. Escape cells that start with `=`, `+`, `-` or `@` (CSV injection).\n\n**Done when:** a test checks the header row, a filtered export and the escaping."
+  },
+  {
+    "title": "Guard: export a receipt log as CSV",
+    "labels": ["good first issue", "guard", "python"],
+    "body": "`ReceiptLog` (`packages/python/src/avow/guard/receipt_log.py`) stores signed receipts as JSON lines.\n\n**Task:** add `ReceiptLog.export_csv(path_or_file)` that writes one row per receipt (time, action, outcome, code, reason, target, seq, confirmed) after verifying nothing, plus a `verified` column filled by an optional `resolve_key` argument (use `verify_receipt_chain`). Same CSV-injection escaping as the monitor issue.\n\n**Done when:** unit tests cover a 3-receipt log with and without verification."
+  },
+  {
+    "title": "Conformance: test vectors for the AP-0001 action scopes",
+    "labels": ["good first issue", "conformance"],
+    "body": "Draft proposal AP-0001 (`spec/proposals/AP-0001-computer-use-actions.md`) adds action scopes such as `browser.navigate:<host>`, `app.open:<app>` and `file.delete:<label>`, and a `deny` limit.\n\n**Task:** add `conformance/vectors/actions.json` with `scope_covers` cases (exact host, no subdomain match, resource-less grant covers any resource, `browser.*`, deny overriding scopes) and run it from both test suites (`packages/sdk/test/conformance.test.ts` and `packages/python/tests/test_conformance.py`). The existing vector files show the format.\n\n**Done when:** both SDKs pass the new file."
+  },
+  {
+    "title": "Python: strict type checking with mypy in CI",
+    "labels": ["good first issue", "python"],
+    "body": "The Python package ships `py.typed` but is not type-checked.\n\n**Task:** run `mypy --strict packages/python/src/avow` on Python 3.9 rules, fix what it finds (no behaviour changes), and add a step to `.github/workflows/ci.yml`. Optional imports (playwright, langchain, browser-use) can be ignored with per-module settings.\n\n**Done when:** CI runs mypy and passes."
+  },
+  {
+    "title": "Docs: \"Avow in 5 minutes\" tutorial for Python",
+    "labels": ["good first issue", "docs", "python"],
+    "body": "Write a short tutorial for `avowprotocol.dev/blog/` (Markdown in `apps/website/src/blog/`): install, create keys, sign an Agent Card and a Grant, guard one action, read the signed receipt. Every code block must run as written (test it on a clean virtualenv).\n\nKeep the language simple: many readers are not native English speakers."
+  },
+  {
+    "title": "Website: translate the verify page (start with Hindi and Spanish)",
+    "labels": ["help wanted", "translation", "website"],
+    "body": "People who receive AI calls use the verify page (`/verify/`, `apps/website/src/pages/verify.mjs` and `apps/website/public/js/verify.js`). It is English only.\n\n**Task:** propose a simple way to build translated copies (`/hi/verify/`, `/es/verify/`) from one source of strings, with `hreflang` links, and add Hindi or Spanish. Native speakers: reviews of wording are very welcome even without code."
+  },
+  {
+    "title": "Connector: CrewAI",
+    "labels": ["help wanted", "connector", "python"],
+    "body": "Put CrewAI tools behind the Avow guard, like the LangChain connector (`packages/python/src/avow/integrations/langchain.py`): each tool call becomes an Avow action, blocked calls return \"Blocked by Avow: ...\" to the model, arguments never go into receipts.\n\n**Done when:** `avow.integrations.crewai` + tests (skipped when CrewAI is not installed) + an example in `packages/python/examples/`."
+  },
+  {
+    "title": "Connector: OpenAI Agents SDK",
+    "labels": ["help wanted", "connector", "python"],
+    "body": "Guard function tools of the OpenAI Agents SDK (`openai-agents`) with `avow.guard`, following the LangChain connector's design (scope mapping, blocked message returned to the model, no arguments in receipts).\n\n**Done when:** `avow.integrations.openai_agents` + tests (skipped without the package) + an example."
+  },
+  {
+    "title": "TypeScript: action guard and Playwright adapter",
+    "labels": ["help wanted", "guard", "typescript"],
+    "body": "The guard exists only in Python (`packages/python/src/avow/guard/`). Many browser agents (Stagehand, Playwright scripts) are TypeScript.\n\n**Task:** port `ActionGuard`, `ReceiptLog` and `GuardedPage` to `@avowprotocol/sdk` (or a new `@avowprotocol/guard` package), with the same decisions, receipt format and redirect checks. The Python tests (`tests/test_guard.py`, `tests/test_guard_browser.py`) are the spec.\n\nPlease comment first to agree on the package layout."
+  },
+  {
+    "title": "Go SDK: decode and verify, passing verify.json",
+    "labels": ["help wanted", "sdk"],
+    "body": "Start an Avow SDK for Go. First milestone: decode and verify Avow objects (JWS EdDSA, header checks, time checks, error codes) so that every case in `conformance/vectors/verify.json` passes (see `conformance/README.md` for key resolution).\n\nThe Python port (`packages/python/src/avow/`) shows how to mirror the TypeScript reference. Comment first if you want to take this on."
+  },
+  {
+    "title": "Java/Kotlin SDK: decode and verify, passing verify.json",
+    "labels": ["help wanted", "sdk"],
+    "body": "Same first milestone as the Go SDK issue, for the JVM (Kotlin preferred, usable from Java): decode and verify Avow objects so every case in `conformance/vectors/verify.json` passes. Comment first if you want to take this on."
+  },
+  {
+    "title": "Guard: approve actions from Slack or Microsoft Teams",
+    "labels": ["help wanted", "guard", "python"],
+    "body": "When a grant's `confirm` list covers an action, the guard asks an approver (`approver=` in `ActionGuard`). Today there is only `console_approver()`.\n\n**Task:** an approver that posts the action to a Slack (or Teams) channel with Approve / Reject buttons and waits (with a timeout = reject) for the answer, recording who approved as `confirmed_by`. Keep the webhook secret out of logs.\n\n**Done when:** `avow.guard.approvers.slack` with tests using a fake Slack API."
+  }
+]

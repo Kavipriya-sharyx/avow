@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { CompactSign, importJWK } from 'jose';
 import { describe, expect, it } from 'vitest';
 import { createCard, createIntent, createReceipt, generateKeyPair, staticResolver } from '@avowprotocol/sdk';
 import { buildRegistry, maskNumber } from '../src/app.js';
@@ -6,7 +7,7 @@ import { memoryStore } from '../src/store.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 
-async function setup(revoked: { jti: string }[] = [], extra: { adminTokenSha256?: string } = {}) {
+async function setup(revoked: { jti: string }[] = [], extra: { adminTokenSha256?: string; verifyUrl?: string } = {}) {
   const opKeys = await generateKeyPair();
   const agentKeys = await generateKeyPair();
   const operator = { ...opKeys, iss: 'avow:voiceops.example:org:voiceops' };
@@ -35,6 +36,23 @@ async function setup(revoked: { jti: string }[] = [], extra: { adminTokenSha256?
 const post = (app: any, url: string, payload: unknown) => app.inject({ method: 'POST', url, payload });
 
 describe('Avow registry', () => {
+  it('answers the demo code 000000 with a fixed, labelled, fictional result that cannot be reported', async () => {
+    const { app, store } = await setup();
+    for (const code of ['000000', '000 000', '000-000']) {
+      const r = await app.inject({ url: `/api/v1/verify/code/${encodeURIComponent(code)}` });
+      expect(r.statusCode).toBe(200);
+      const d = r.json();
+      expect(d).toMatchObject({ status: 'valid', demo: true, agent: { name: 'Mira (demo)', operator: { name: 'Northwind Clinic (demo)' }, level: 'L0' } });
+      expect(d.intent.expires_at).toBeGreaterThan(now());
+      expect(d.intent.to_hint).toBe('+4477•••••456');
+    }
+    expect(await store.getIntentByCode('000000', now())).toBeNull();
+    const rep = await post(app, '/api/v1/reports', { target: '000 000', reason: 'scam' });
+    expect(rep.statusCode).toBe(400);
+    expect(rep.json().error).toBe('demo_code');
+    expect(await store.countReports('code:000000')).toBe(0);
+  });
+
   it('registers a domain-verified card (L1), finds it by number, refuses another operator taking the ID', async () => {
     const { app, card } = await setup();
     const r = await post(app, '/api/v1/cards', { jws: card });
@@ -93,8 +111,12 @@ describe('Avow registry', () => {
     expect(v.json()).toMatchObject({ status: 'valid', agent: { name: 'Mira', ai: true, level: 'L1', principal: { name: 'Northwind Clinic' } }, intent: { purpose: 'appointment', to_hint: maskNumber('+447700900123') } });
     expect(v.body).not.toContain('7700900123');
     expect(v.body).not.toContain('+447700900123');
+    // Locally the website runs on its own port: verify links can point there.
+    const local = await setup([], { verifyUrl: 'http://localhost:4321' });
+    await post(local.app, '/api/v1/cards', { jws: local.card });
+    expect((await post(local.app, '/api/v1/intents', { jws: await local.intent() })).json().verify_url).toMatch(/^http:\/\/localhost:4321\/v\/\d{6}$/);
     // Unknown and malformed codes.
-    expect((await app.inject({ url: '/api/v1/verify/code/000000' })).json().status).toBe('unknown');
+    expect((await app.inject({ url: '/api/v1/verify/code/100000' })).json().status).toBe('unknown');
     expect((await app.inject({ url: '/api/v1/verify/code/12' })).statusCode).toBe(400);
   });
 
@@ -147,6 +169,18 @@ describe('Avow registry', () => {
     expect(v).toMatchObject({ status: 'revoked', agent: { revoked: true } });
     // A revoked agent cannot register new intents.
     expect((await post(app, '/api/v1/intents', { jws: await intent({ ref: 'appt-2' }) })).statusCode).toBe(403);
+  });
+
+  it('ignores a revocation another domain publishes for this operator\'s jti', async () => {
+    const list: { jti: string }[] = [];
+    const { app, card, intent } = await setup(list); // fetchRevocations serves this list for whatever domain is asked
+    await post(app, '/api/v1/cards', { jws: card });
+    const { code } = (await post(app, '/api/v1/intents', { jws: await intent() })).json();
+    list.push({ jti: JSON.parse(Buffer.from(card.split('.')[1]!, 'base64url').toString()).jti });
+    expect((await post(app, '/api/v1/revocations/sync', { domain: 'attacker.example' })).json()).toMatchObject({ cards_revoked: 0 });
+    expect((await app.inject({ url: `/api/v1/verify/code/${code}` })).json()).toMatchObject({ status: 'valid', agent: { revoked: false } });
+    expect((await post(app, '/api/v1/cards', { jws: card })).statusCode).toBe(200);
+    expect((await post(app, '/api/v1/intents', { jws: await intent({ ref: 'appt-2' }) })).statusCode).toBe(201);
   });
 
   it('explains any object, and records log heads that only move forward', async () => {
@@ -260,7 +294,7 @@ describe('analytics and owner dashboard', () => {
     await post(app, '/api/v1/cards', { jws: card });
     const { code } = (await post(app, '/api/v1/intents', { jws: await intent() })).json();
     await app.inject({ url: `/api/v1/verify/code/${code}` });
-    await app.inject({ url: '/api/v1/verify/code/000000' });
+    await app.inject({ url: '/api/v1/verify/code/100000' });
     await post(app, '/api/v1/reports', { target: code, reason: 'scam', detail: 'called me from +447700900999' });
     await post(app, '/api/v1/verify', { jws: card });
     await hit(app, { path: '/' });
@@ -295,5 +329,58 @@ describe('analytics and owner dashboard', () => {
     store.bump = async () => { throw new Error('stats down'); };
     expect((await post(app, '/api/v1/cards', { jws: card })).statusCode).toBe(201);
     expect((await hit(app, { path: '/' })).statusCode).toBe(204);
+  });
+});
+
+describe('code history (private to the agent)', () => {
+  const signRequest = async (signer: { privateJwk: any; kid: string; iss: string }, over: Record<string, unknown> = {}, typ = 'avow-request+jwt') => {
+    const t = now();
+    const payload = { iss: signer.iss, aud: 'https://avowprotocol.dev', iat: t, exp: t + 120, jti: randomUUID(), ...over };
+    return new CompactSign(new TextEncoder().encode(JSON.stringify(payload)))
+      .setProtectedHeader({ alg: 'EdDSA', typ, kid: signer.kid, iss: signer.iss })
+      .sign(await importJWK(signer.privateJwk, 'EdDSA'));
+  };
+  const history = (app: any, jws?: string, q = '') => app.inject({ url: `/api/v1/codes${q}`, headers: jws ? { authorization: `Avow ${jws}` } : {} });
+
+  it('lists the agent\'s codes with status, times, lookups and reports', async () => {
+    const { app, card, intent, agent } = await setup();
+    await post(app, '/api/v1/cards', { jws: card });
+    const a = (await post(app, '/api/v1/intents', { jws: await intent({ ref: 'a', exp: now() + 1800 }) })).json().code;
+    const b = (await post(app, '/api/v1/intents', { jws: await intent({ ref: 'b', exp: now() + 600 }) })).json().code;
+    await app.inject({ url: `/api/v1/verify/code/${a}` });
+    await app.inject({ url: `/api/v1/verify/code/${a}` });
+    await post(app, '/api/v1/reports', { target: a, reason: 'scam' });
+    const r = await history(app, await signRequest(agent));
+    expect(r.statusCode).toBe(200);
+    const d = r.json();
+    expect(d.agent).toMatchObject({ id: agent.iss, name: 'Mira', revoked: false });
+    expect(d.codes).toHaveLength(2);
+    const byCode = Object.fromEntries(d.codes.map((c: any) => [c.code, c]));
+    expect(byCode[a]).toMatchObject({ status: 'valid', purpose: 'appointment', channel: 'voice', lookups: 2, reports: 1, to_hint: maskNumber('+447700900123') });
+    expect(byCode[b]).toMatchObject({ status: 'valid', lookups: 0, reports: 0 });
+    expect(byCode[a].expires_at - byCode[a].created_at).toBeGreaterThan(1700);
+    expect(r.body).not.toContain('7700900123');
+    // paging
+    const p1 = (await history(app, await signRequest(agent), '?limit=1')).json();
+    expect(p1.codes).toHaveLength(1);
+    expect(p1.next_before).toBeTypeOf('number');
+  });
+
+  it('refuses requests without a valid, fresh, single-use signature from the agent key', async () => {
+    const { app, card, agent } = await setup();
+    await post(app, '/api/v1/cards', { jws: card });
+    expect((await history(app)).statusCode).toBe(401);
+    const stranger = await generateKeyPair();
+    const fake = await signRequest({ privateJwk: stranger.privateJwk, kid: agent.kid, iss: agent.iss });
+    expect((await history(app, fake)).json().error).toBe('bad_signature');
+    expect((await history(app, await signRequest(agent, {}, 'avow-intent+jwt'))).json().error).toBe('bad_typ');
+    expect((await history(app, await signRequest(agent, { aud: 'https://evil.example' }))).json().error).toBe('bad_audience');
+    expect((await history(app, await signRequest(agent, { iat: now() - 1000, exp: now() - 10 }))).json().error).toBe('expired');
+    expect((await history(app, await signRequest(agent, { exp: now() + 3600 }))).json().error).toBe('bad_time');
+    const once = await signRequest(agent);
+    expect((await history(app, once)).statusCode).toBe(200);
+    const again = await history(app, once);
+    expect(again.statusCode).toBe(401);
+    expect(again.json().error).toBe('replayed');
   });
 });

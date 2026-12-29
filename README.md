@@ -26,6 +26,7 @@ Avow is **not another walled standard**. It binds to what exists: MCP and A2A, t
 | [`packages/sdk`](packages/sdk) | `@avowprotocol/sdk`: TypeScript SDK (Node and browsers) |
 | [`packages/cli`](packages/cli) | `avow` command-line tool |
 | [`packages/mcp`](packages/mcp) | `@avowprotocol/mcp`: MCP server so any AI assistant can verify agents, calls, permissions and tools |
+| [`packages/python`](packages/python) | `avowprotocol` on PyPI: Python SDK, the action guard for agents that use browsers, apps and files, LangChain and browser-use connectors, and **Avow Monitor** |
 | [`skills/avow-verify`](skills/avow-verify) | Agent Skill: how an assistant should check an AI caller or agent with Avow |
 | [`conformance/`](conformance) | Test vectors any implementation can run |
 | [`apps/registry`](apps/registry) | Open-source registry and verify service: agent lookup, verify codes, revocations |
@@ -51,6 +52,26 @@ const intent = await createIntent({
 ```
 
 See the [developer guide](https://avowprotocol.dev/developers) for the full flow.
+
+### Python: guard an agent and watch it in Avow Monitor
+
+```sh
+pip install avowprotocol                  # import name: avow
+pip install "avowprotocol[langchain]"     # or [browser-use], [playwright]
+```
+
+The action guard checks every action against the agent's grant (scopes, limits, hours, amounts),
+asks a person when the grant says so, and writes a signed receipt for each action.
+**Avow Monitor** is a self-hosted dashboard for all your guarded agents: activity, alerts by email,
+and a **Stop** button per agent. Stop always wins, even over an approval given later.
+
+```sh
+avow-monitor --trust trust.json           # dashboard on http://127.0.0.1:8790
+```
+
+Details and examples: [packages/python/README.md](packages/python/README.md).
+
+Building or testing on your own machine (macOS, Linux or Windows): [docs/development.md](docs/development.md).
 
 ## Get involved
 - Read the [spec](spec/avow-core-0.2.md) and open issues.

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import csv
+import io
+
 import pytest
 
 from avow import create_card, create_grant, decode, generate_key_pair, static_resolver
@@ -25,7 +28,7 @@ def signer(iss):
     return {"private_jwk": k["private_jwk"], "public_jwk": k["public_jwk"], "kid": k["kid"], "iss": iss}
 
 
-def make(grant_overrides=None, approver=None, events=None, receipts=None, clock=None):
+def make(grant_overrides=None, approver=None, events=None, receipts=None, clock=None, max_scopes=None):
     op, pr, ag = signer(OPERATOR), signer(PRINCIPAL), signer(AGENT)
     resolve = static_resolver({"ops.example": [op["public_jwk"]], "clinic.example": [pr["public_jwk"]]})
     card = create_card(
@@ -39,7 +42,7 @@ def make(grant_overrides=None, approver=None, events=None, receipts=None, clock=
             "ai": True,
             "channels": [{"type": "https"}],
             "purposes": ["support"],
-            "max_scopes": ["browser.*", "app.*", "file.*", "payment.initiate", "shell.run"],
+            "max_scopes": max_scopes or ["browser.*", "app.*", "file.*", "payment.initiate", "shell.run"],
             "keys": {"keys": [ag["public_jwk"]]},
         },
         op,
@@ -168,6 +171,40 @@ def test_kill_switch():
     assert guard.check(Action("browser.click", "crm.example.com")).allowed
 
 
+def test_stop_while_waiting_for_approval_wins():
+    """Stop pressed (e.g. in Avow Monitor) while a person is still deciding: the later approval
+    must not let the action run."""
+    holder = {}
+
+    def approver(action, decision):
+        holder["guard"].stop("Avow Monitor: owner pressed stop")
+        return Approval(True, by={"type": "tel", "value": "+919800000000"})
+
+    guard, events, _ = make(approver=approver)
+    holder["guard"] = guard
+    ran = []
+    with pytest.raises(ActionBlocked) as e:
+        guard.perform(Action("payment.initiate", amount={"value": 499, "currency": "INR"}), lambda: ran.append(1))
+    assert not ran and e.value.decision.code == "stopped"
+    r = guard.log.entries()[-1]
+    assert r["outcome"] == "denied" and r["detail"]["code"] == "stopped"
+    assert [ev["type"] for ev in events] == ["needs_approval", "stopped", "approved", "blocked"]
+
+
+def test_grant_expiring_while_waiting_for_approval_wins():
+    clock = Clock()
+
+    def approver(action, decision):
+        clock.t += 2 * 86400  # the person answers two days later
+        return Approval(True, by={"type": "tel", "value": "+919800000000"})
+
+    guard, _, _ = make(approver=approver, clock=clock)
+    ran = []
+    with pytest.raises(ActionBlocked) as e:
+        guard.perform(Action("payment.initiate", amount={"value": 499, "currency": "INR"}), lambda: ran.append(1))
+    assert not ran and e.value.decision.code == "expired"
+
+
 def test_failures_are_recorded_and_reraised():
     guard, _, _ = make()
 
@@ -190,10 +227,41 @@ def test_receipt_chain_verifies_and_detects_tampering(tmp_path):
     assert guard.log.verify(resolve, now=NOW).ok
     reloaded = ReceiptLog(path)
     assert len(reloaded) == 3 and reloaded.verify(resolve, now=NOW).ok
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    del lines[1]  # hide the denied action
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write("\n".join(lines) + "\n")
+    assert not ReceiptLog(path).verify(resolve, now=NOW).ok
+
+
+def test_receipt_log_exports_csv_with_and_without_verification(tmp_path):
+    path = str(tmp_path / "receipts.jsonl")
+    guard, _, resolve = make(receipts=path)
+    guard.perform(Action("browser.navigate", "crm.example.com"), lambda: None)
+    with pytest.raises(ActionBlocked):
+        guard.perform(Action("browser.navigate", "evil.example.com"), lambda: None)
+    guard.perform(Action("browser.click", "crm.example.com", "=cmd"), lambda: None)
+
+    out = io.StringIO()
+    guard.log.export_csv(out)
+    rows = list(csv.reader(io.StringIO(out.getvalue())))
+    assert rows[0] == ["time", "action", "outcome", "code", "reason", "target", "seq", "confirmed", "verified"]
+    assert [r[2] for r in rows[1:]] == ["done", "denied", "done"]
+    assert all(r[8] == "" for r in rows[1:])  # not verified without a resolver
+    assert "'=cmd" in [r[5] for r in rows[1:]]  # escaped for spreadsheets
+
+    target = tmp_path / "receipts.csv"
+    guard.log.export_csv(target, resolve_key=resolve)
+    verified = list(csv.reader(io.StringIO(target.read_text(encoding="utf-8"))))
+    assert all(r[8] == "yes" for r in verified[1:])
+
     lines = open(path).read().splitlines()
     del lines[1]  # hide the denied action
     open(path, "w").write("\n".join(lines) + "\n")
-    assert not ReceiptLog(path).verify(resolve, now=NOW).ok
+    tampered = io.StringIO()
+    ReceiptLog(path).export_csv(tampered, resolve_key=resolve)
+    assert all(r[8] == "no" for r in list(csv.reader(io.StringIO(tampered.getvalue())))[1:])
 
 
 def test_expired_grant_refuses_to_start():
@@ -311,3 +379,14 @@ def test_guarded_page():
     ]
     assert "secret customer text" not in str(guard.log.receipts)
     assert {ev["type"] for ev in guard.log.entries()[1]["evidence"]} == {"screenshot.before", "screenshot.after"}
+
+
+def test_csv_cells_escape_tab_and_carriage_return_too():
+    from avow.guard.receipt_log import _csv_cell as guard_cell
+    from avow.monitor.server import _csv_cell as monitor_cell
+
+    for cell in (guard_cell, monitor_cell):
+        for bad in ("=1+1", "+1", "-1", "@x", "\tx", "\rx"):
+            assert cell(bad) == "'" + bad
+        assert cell("crm.example.com") == "crm.example.com"
+        assert cell(None) == ""

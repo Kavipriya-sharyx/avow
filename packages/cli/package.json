@@ -1,6 +1,6 @@
 {
   "name": "@avowprotocol/cli",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "description": "Command-line tool for the Avow trust protocol: create, sign and verify Avow objects.",
   "license": "Apache-2.0",
   "type": "module",
@@ -23,11 +23,12 @@
   },
   "scripts": {
     "prebuild": "npm run build --prefix ../sdk",
-    "build": "tsc -p tsconfig.build.json && chmod +x dist/bin.js",
+    "build": "tsc -p tsconfig.build.json && node -e \"require('fs').chmodSync('dist/bin.js', 0o755)\"",
     "test": "tsc -p tsconfig.json --noEmit && vitest run"
   },
   "dependencies": {
-    "@avowprotocol/sdk": "0.2.0"
+    "@avowprotocol/sdk": "^0.2.1 || ^0.3.0",
+    "jose": "^6.3.1"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",

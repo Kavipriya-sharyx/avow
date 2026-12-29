@@ -9,7 +9,7 @@ from app.config import Settings
 from app.customers import Customers
 from app.main import create_app
 from app.store import MemoryStore
-from fakes import FakeTranscriber, FakeTransit
+from fakes import FakeTranscriber, FakeTransit, SingleSpeaker
 from synth import FakeEmbedder
 
 ISSUER = "avow:voiceops.example:org:voiceops"
@@ -86,8 +86,9 @@ def asr():
 
 @pytest.fixture
 def make_app(customers, transit, db, asr):
-    def build(**settings):
-        return create_app(make_settings(**settings), FakeEmbedder(), customers=customers, transit=transit, store=db, shredder=transit, transcriber=asr)
+    def build(*, diarizer=None, **settings):
+        return create_app(make_settings(**settings), FakeEmbedder(), diarizer=diarizer or SingleSpeaker(),
+                          customers=customers, transit=transit, store=db, shredder=transit, transcriber=asr)
 
     return build
 

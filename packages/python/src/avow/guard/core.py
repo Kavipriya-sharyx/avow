@@ -252,6 +252,17 @@ class ActionGuard:
             return Decision(action, "confirm", None, f"{scope} needs a person's approval")
         return Decision(action, "allow")
 
+    def _recheck(self, action: Action) -> Optional[Decision]:
+        """The checks that can change while an action waits for approval (stop, expiry,
+        revocation). Limits are not re-applied: the action was already counted."""
+        if self._stopped is not None:
+            return Decision(action, "deny", "stopped", self._stopped)
+        if self._clock() >= self.grant.get("exp", 0):
+            return Decision(action, "deny", "expired", "the agent's grant expired while waiting for approval")
+        if self._is_revoked is not None and self._is_revoked(self.grant.get("iss", ""), self.grant.get("jti", "")):
+            return Decision(action, "deny", "revoked", "the agent's grant was revoked while waiting for approval")
+        return None
+
     def _day(self, now: float) -> str:
         hours = self.limits.get("hours")
         tz = None
@@ -310,6 +321,13 @@ class ActionGuard:
                 raise ActionBlocked(refused)
             confirmed_by = approval.by
             self._emit("approved", action, None, approval.note or "approved")
+            # Waiting for a person can take minutes: Stop, expiry or revocation in that time still wins.
+            with self._lock:
+                late = self._recheck(action)
+            if late is not None:
+                self._record(action, "denied", late, confirmed_by=confirmed_by)
+                self._emit("blocked", action, late.code, late.reason)
+                raise ActionBlocked(late)
         try:
             result = fn()
         except Exception as exc:  # record and re-raise

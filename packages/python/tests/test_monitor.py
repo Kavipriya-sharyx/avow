@@ -1,6 +1,8 @@
 """Avow Monitor end to end: a real HTTP server, guards connected with MonitorLink."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import threading
 import urllib.error
@@ -51,6 +53,15 @@ def call(base, path, body=None, cookie=None, headers=None, method=None):
             return r.status, json.loads(r.read() or b"{}"), r.headers
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}"), e.headers
+
+
+def call_text(base, path, cookie=None):
+    req = urllib.request.Request(base + path, headers={"Cookie": cookie} if cookie else {})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, r.read().decode("utf-8"), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8"), e.headers
 
 
 def login(base):
@@ -235,3 +246,52 @@ def test_mailer_keeps_alerts_when_sending_fails(world):
 def test_compose_single():
     msg = compose([{"type": "bypassed", "agent": "a", "agent_name": "Clerk", "at": NOW, "action": "browser.navigate:x", "target": "http://x/", "reason": "r"}])
     assert msg["Subject"].startswith("[Avow] Went around the guard: Clerk")
+
+
+def test_receipts_csv_export_is_filtered_and_escaped(world):
+    g, link, base = world["guard"], world["link"], world["base"]
+    g.perform(Action("browser.navigate", "crm.example.com"), lambda: None)
+    with pytest.raises(ActionBlocked):
+        g.perform(Action("browser.navigate", "evil.example.com"), lambda: None)
+    g.perform(Action("browser.click", "crm.example.com", "=cmd|calc"), lambda: None)
+    assert link.sync_once() and link.last_error is None
+
+    assert call_text(base, "/api/v1/receipts.csv")[0] == 401
+
+    c = login(base)
+    status, body, headers = call_text(base, "/api/v1/receipts.csv", cookie=c)
+    assert status == 200
+    assert headers["Content-Type"].startswith("text/csv")
+    assert "attachment" in headers["Content-Disposition"]
+    rows = list(csv.reader(io.StringIO(body)))
+    assert rows[0] == ["time", "agent", "action", "result", "code", "reason", "target", "seq"]
+    assert len(rows) == 4
+    # A cell that starts with "=" is prefixed so Excel and Sheets read it as text.
+    assert "'=cmd|calc" in [r[6] for r in rows[1:]]
+
+    _, denied, _ = call_text(base, "/api/v1/receipts.csv?outcome=denied", cookie=c)
+    assert [r[3] for r in list(csv.reader(io.StringIO(denied)))[1:]] == ["denied"]
+
+    for window in ("from=9999999999", "to=1"):
+        _, empty, _ = call_text(base, f"/api/v1/receipts.csv?{window}", cookie=c)
+        assert len(list(csv.reader(io.StringIO(empty)))) == 1
+
+
+def test_receipts_csv_export_is_capped(world, monkeypatch):
+    import avow.monitor.server as server_mod
+
+    g, link, base = world["guard"], world["link"], world["base"]
+    for _ in range(3):
+        g.perform(Action("browser.navigate", "crm.example.com"), lambda: None)
+    assert link.sync_once() and link.last_error is None
+    c = login(base)
+
+    monkeypatch.setattr(server_mod, "CSV_MAX_ROWS", 2)
+    _, body, headers = call_text(base, "/api/v1/receipts.csv", cookie=c)
+    assert len(list(csv.reader(io.StringIO(body)))) == 1 + 2
+    assert "newest 2 rows" in headers["X-Avow-Truncated"]
+
+    monkeypatch.setattr(server_mod, "CSV_MAX_ROWS", 3)
+    _, body, headers = call_text(base, "/api/v1/receipts.csv", cookie=c)
+    assert len(list(csv.reader(io.StringIO(body)))) == 1 + 3
+    assert headers.get("X-Avow-Truncated") is None

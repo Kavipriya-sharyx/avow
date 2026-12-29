@@ -1,0 +1,43 @@
+name: Community setup
+
+# One-time (and repeatable) setup: creates or updates the labels in .github/community/labels.json
+# and opens the starter issues in .github/community/starter-issues.json that do not exist yet
+# (matched by exact title, open or closed). Run it from the Actions tab, or push a tag
+# community-setup-<n>.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["community-setup*"]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Labels
+        run: |
+          set -euo pipefail
+          jq -c '.[]' .github/community/labels.json | while read -r l; do
+            gh label create "$(jq -r .name <<<"$l")" --color "$(jq -r .color <<<"$l")" \
+              --description "$(jq -r .description <<<"$l")" --force
+          done
+      - name: Starter issues
+        run: |
+          set -euo pipefail
+          existing=$(gh issue list --state all --limit 500 --json title --jq '.[].title')
+          jq -c '.[]' .github/community/starter-issues.json | while read -r i; do
+            title=$(jq -r .title <<<"$i")
+            if grep -Fxq -- "$title" <<<"$existing"; then echo "exists: $title"; continue; fi
+            labels=$(jq -r '.labels | join(",")' <<<"$i")
+            jq -r .body <<<"$i" > body.md
+            gh issue create --title "$title" --label "$labels" --body-file body.md
+            sleep 2
+          done

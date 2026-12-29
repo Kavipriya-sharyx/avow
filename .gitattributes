@@ -1,0 +1,8 @@
+# Keep Unix line endings on every OS (Windows checkouts otherwise get CRLF, which changes
+# hashes of test vectors and breaks shell scripts).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.pdf binary

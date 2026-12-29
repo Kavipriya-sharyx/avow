@@ -16,7 +16,7 @@ import {
 } from '@avowprotocol/sdk';
 import { z } from 'zod';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.1';
 export const DEFAULT_REGISTRY = 'https://avowprotocol.dev';
 
 type FetchLike = typeof globalThis.fetch;

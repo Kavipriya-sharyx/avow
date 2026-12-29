@@ -5,9 +5,12 @@ import {
   createEnvelope,
   createIntent,
   decode,
+  isFetchableDomain,
   readAvowHeaders,
   verifyHttpRequest,
+  wellKnownCardResolver,
   wellKnownResolver,
+  wellKnownRevocations,
   type CardPayload,
 } from '../src/index.js';
 import { IDS, NOW, world } from './helpers.js';
@@ -65,6 +68,21 @@ describe('wellKnownResolver', () => {
   it('reports fetch failures clearly', async () => {
     const resolveKey = wellKnownResolver((async () => new Response('', { status: 500 })) as unknown as typeof fetch);
     await expect(resolveKey('avow:down.example:org:x', 'kid')).rejects.toMatchObject({ code: 'key_fetch_failed' });
+  });
+  it('never fetches from IP literals, local names or through redirects', async () => {
+    const seen: [string, RequestInit | undefined][] = [];
+    const spy = (async (url: string, init?: RequestInit) => { seen.push([url, init]); return Response.json({ keys: [] }); }) as unknown as typeof fetch;
+    for (const id of ['avow:169.254.169.254:org:x', 'avow:localhost:org:x', 'avow:db.internal:org:x', 'avow:0x7f.1:org:x', 'avow:printer.local:agent:x']) {
+      await expect(wellKnownResolver(spy)(id, 'kid')).rejects.toMatchObject({ code: 'key_fetch_failed' });
+      await expect(wellKnownCardResolver(spy)(id)).rejects.toMatchObject({ code: 'key_fetch_failed' });
+      await expect(wellKnownRevocations(spy)(id, 'j')).rejects.toMatchObject({ code: 'key_fetch_failed' });
+    }
+    expect(seen).toEqual([]);
+    await wellKnownResolver(spy, { agentCards: false })('avow:voiceops.example:org:x', 'kid');
+    expect(seen[0]![1]).toMatchObject({ redirect: 'error' });
+    expect(isFetchableDomain('voiceops.example')).toBe(true);
+    // Local development keeps working through an explicit URL override (§3.1).
+    await wellKnownResolver(spy, { agentCards: false, urlFor: () => 'http://localhost:8080/jwks.json' })('avow:localhost:org:x', 'kid');
   });
   it('returns null for invalid Avow IDs', async () => {
     const resolveKey = wellKnownResolver((async () => Response.json({ keys: [] })) as unknown as typeof fetch);

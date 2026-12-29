@@ -472,3 +472,6 @@ textarea.token-input:focus { border-color: var(--accent); outline: none; box-sha
 .report-form select:focus, .report-form textarea:focus, .report-form input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 4px var(--accent-soft); }
 .report-form .btn { justify-self: start; min-height: 44px; }
 .report .btn[hidden] { display: none; }
+.btn-report { color: var(--bad); border-color: var(--bad); font-weight: 650; justify-self: start; min-height: 44px; }
+.btn-report:hover { background: var(--bad-soft); border-color: var(--bad); }
+.result-reports { margin: 0 0 14px; padding: 10px 14px; border-radius: 8px; background: var(--bad-soft); color: var(--bad); border: 1px solid var(--bad); font-weight: 650; }

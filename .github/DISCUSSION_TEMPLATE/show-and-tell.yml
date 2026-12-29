@@ -1,0 +1,25 @@
+title: "Built with Avow: "
+labels: ["built-with-avow"]
+body:
+  - type: markdown
+    attributes:
+      value: Show what you built with Avow. Good entries may be featured in "Built with Avow" on avowprotocol.dev.
+  - type: input
+    id: name
+    attributes:
+      label: Project name and link
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What it does and how it uses Avow
+      description: Which parts? (cards, grants, receipts, guard, monitor, MCP server, connectors...)
+    validations:
+      required: true
+  - type: checkboxes
+    id: feature
+    attributes:
+      label: Showcase
+      options:
+        - label: You may feature this project on avowprotocol.dev
